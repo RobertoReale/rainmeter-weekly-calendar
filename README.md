@@ -21,7 +21,7 @@ and delete events and tasks without opening the browser.
 - English and Italian.
 
 **Events**
-- Create one by clicking an empty spot of the hours, or the **+** button. A card like Google Calendar's opens, with a monthly calendar date picker (or natural date typing).
+- Create one by clicking an empty spot of the hours, or the **+** button. A card like Google Calendar's opens, with a monthly calendar date picker (or natural date typing) and a duration picker (presets, custom hours + minutes with live end-time preview, or typing like `4h`, `1h 30m`).
 - Details, edit, duplicate, convert between event and task, and delete (with Undo). Repeats, places, multi-line descriptions (`Shift+Enter`), calendars and per-event Google Calendar colours (all 11 colours, read from your calendar and chosen in the card) are supported, and a recurring event can be changed one occurrence at a time or all together.
 - Place suggestions while you type an address (OpenStreetMap), for both events and tasks.
 - Drag an event to another time or day, or drag its bottom edge to change how long it lasts — with **Undo** (`↶` button or `Ctrl+Z`).
@@ -174,7 +174,9 @@ inside the outer braces, save, run `authorize` again and deploy a new version.
   click the date to pick any day from a monthly calendar (click the month/year header to jump across
   months and years, scroll the mouse wheel, use `<` / `>` for the day before / after, or right-click
   / click *Type* to type `31/10`, `31 oct`, `tomorrow`, `fri`, `+2`); click a time to type it (`9`,
-  `930`, `9:30 pm`), or use the mouse wheel over either. Add a place, a description (`Shift+Enter`
+  `930`, `9:30 pm`, or `+4h` / `+1h 30m` in the end time), or click **Duration** to pick a preset
+  (`15m`–`8h`), combine custom hours and minutes with live end-time preview, or right-click / *Type*
+  to type a duration (`4h`, `1h 30m`, `45m`, `2:30`), or use the mouse wheel over any chip. Add a place, a description (`Shift+Enter`
   for a new line), a repeat, a calendar and an event colour; for a task, details, location, priority
   and its list. *More options* opens Google Calendar's own editor.
 - **Details**: click an event or task. From the card: **Edit**, **Duplicate**, **Delete**,

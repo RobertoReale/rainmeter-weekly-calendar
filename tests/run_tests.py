@@ -7323,6 +7323,160 @@ def test_calendar_date_picker():
         sk.close()
 
 
+def test_duration_picker_and_parser():
+    sk = create_skin()
+    try:
+        m, g = sk.mock, sk.g
+        parse = sk.lua.eval('function(t) return _WC.edit.parseDuration(t) end')
+        for text, want in [
+            ('4h', 240), ('4 h', 240), ('4 ore', 240), ('1 ora', 60), ('2hrs', 120), ('1 hour', 60),
+            ('1.5h', 90), ('1,5h', 90), ('2.25 ore', 135), ('1.5', 90), ('0.5', 30),
+            ('4', 240), ('1', 60), ('9', 540), ('10', 10), ('45', 45), ('90', 90), ('120', 120),
+            ('4h 30m', 270), ('4h30m', 270), ('4h30', 270), ('4h 30', 270), ('4 ore e 20 minuti', 260),
+            ('1 ora e 15', 75), ('2h 5m', 125), ('1h 30 min.', 90), ('2h 0m', 120), ('0h 45m', 45),
+            ('4:30', 270), ('0:45', 45), ('1:05', 65), ('45m', 45), ('90 min', 90), ('90 minuti', 90),
+            ('15 minutes', 15), ('+4h', 240), ('24h', 1440),
+            ('', None), ('0', None), ('0h', None), ('0m', None), ('0:00', None), ('-1h', None),
+            ('25h', None), ('1500m', None), ('4:60', None), ('4h 75', None), ('2h 3h', None),
+            ('10m 20m', None), ('abc', None), ('1.5m', None),
+        ]:
+            assert parse(text) == want, (text, parse(text), want)
+
+        # Create form: Duration chip appears on the All day row for timed events
+        g.CreateAt(2, zone_y(sk, 2, '10:00'))  # 10:00 - 11:00
+        texts = card_texts(sk)
+        assert 'Duration' in texts and '1h' in texts, texts
+        chip = card_el(sk, '1h')
+        assert m.opt(chip, 'LeftMouseUpAction') == '[!CommandMeasure MeasureScript "CardDurationPicker()"]'
+        assert m.opt(chip, 'RightMouseUpAction') == '[!CommandMeasure MeasureScript "CardTime(\'dur\')"]'
+        assert m.opt(chip, 'MouseScrollUpAction') == '[!CommandMeasure MeasureScript "CreateAdjust(\'dur\', 1)"]'
+
+        # Left-click opens the visual Duration Picker with live preview, presets, and custom steppers
+        press(sk)
+        run_action(sk, m.opt(chip, 'LeftMouseUpAction'))
+        ptexts = card_texts(sk)
+        for want in ('Duration', '10:00 – 11:00', '15m', '30m', '45m', '1h', '1h 30m', '2h', '4h', '8h',
+                     'Hours', 'Minutes', '1 h', '00 m', '00m', '10m', '15m', '20m', '30m', '45m',
+                     'Type', 'Cancel', 'Apply'):
+            assert want in ptexts, (want, ptexts)
+        assert sk.tip(card_el(sk, '4h')) == '10:00 – 14:00'
+
+        # Clicking a preset (4h) applies immediately and updates end time + draft
+        run_action(sk, m.opt(card_el(sk, '4h'), 'LeftMouseUpAction'))
+        texts = card_texts(sk)
+        assert '10:00' in texts and '14:00' in texts and '4h' in texts, texts
+        assert m.opt('CrDraftTx', 'Text').endswith('10:00 – 14:00'), m.opt('CrDraftTx', 'Text')
+
+        # Reopen picker, combine custom hours + minutes (3h 25m) -> live preview updates; Cancel reverts
+        press(sk)
+        run_action(sk, m.opt(card_el(sk, '4h'), 'LeftMouseUpAction'))
+        assert '10:00 – 14:00' in card_texts(sk)
+        g.DurPickHours(-1)           # 3h 00m
+        g.DurPickSetMin(20)          # 3h 20m
+        g.DurPickMins(5)             # 3h 25m
+        ptexts = card_texts(sk)
+        assert '10:00 – 13:25' in ptexts and '3 h' in ptexts and '25 m' in ptexts, ptexts
+        run_action(sk, m.opt(card_el(sk, 'Cancel'), 'LeftMouseUpAction'))
+        assert '14:00' in card_texts(sk) and '4h' in card_texts(sk)
+
+        # Reopen picker, set 2h 45m and click Apply -> updates end time to 12:45 and chip to 2h 45m
+        press(sk)
+        run_action(sk, m.opt(card_el(sk, '4h'), 'LeftMouseUpAction'))
+        g.DurPickHours(-2)           # 2h 00m
+        g.DurPickSetMin(45)          # 2h 45m
+        assert '10:00 – 12:45' in card_texts(sk)
+        run_action(sk, m.opt(card_el(sk, 'Apply'), 'LeftMouseUpAction'))
+        texts = card_texts(sk)
+        assert '10:00' in texts and '12:45' in texts and '2h 45m' in texts, texts
+        assert m.opt('CrDraftTx', 'Text').endswith('10:00 – 12:45')
+
+        # Mouse wheel on the duration chip adjusts +-15m
+        g.CreateAdjust('dur', 1)
+        assert '13:00' in card_texts(sk) and '3h' in card_texts(sk)
+
+        # Right-click on the duration chip opens MeasureTimeInput prefilled with "3h"
+        press(sk)
+        m.bangs.clear()
+        run_action(sk, m.opt(card_el(sk, '3h'), 'RightMouseUpAction'))
+        assert ['!CommandMeasure', 'MeasureTimeInput', 'ExecuteBatch 1'] in m.bangs
+        assert m.opt('MeasureTimeInput', 'DefaultValue') == '3h'
+        m.vars['CreateTime'] = '4h 15m'
+        g.TimeSubmit()
+        assert '14:15' in card_texts(sk) and '4h 15m' in card_texts(sk), card_texts(sk)
+
+        # End-time box also accepts relative "+duration" shorthand (e.g. "+1h 30m")
+        press(sk)
+        run_action(sk, m.opt(card_el(sk, '14:15'), 'LeftMouseUpAction'))
+        m.vars['CreateTime'] = '+1h 30m'
+        g.TimeSubmit()
+        assert '11:30' in card_texts(sk) and '1h 30m' in card_texts(sk), card_texts(sk)
+
+        # Late start (22:00): presets exceeding 24:00 are disabled and typing clamps to 24:00
+        press(sk)
+        run_action(sk, m.opt(card_el(sk, '10:00'), 'LeftMouseUpAction'))
+        m.vars['CreateTime'] = '22:00'
+        g.TimeSubmit()
+        press(sk)
+        run_action(sk, m.opt(card_el(sk, '1h 30m'), 'LeftMouseUpAction'))
+        p4 = card_el(sk, '4h')
+        assert m.opt(p4, 'LeftMouseUpAction') == '[!SetVariable WCPressed 1]'
+        assert sk.tip(p4) == 'Exceeds 24:00'
+        # Presets within remaining day still work (2h -> 24:00)
+        run_action(sk, m.opt(card_el(sk, '2h'), 'LeftMouseUpAction'))
+        assert '22:00' in card_texts(sk) and '24:00' in card_texts(sk) and '2h' in card_texts(sk)
+
+        # Task and All day hide the duration control
+        g.CreateToggleAllDay()
+        assert 'Duration' not in card_texts(sk)
+        g.CreateToggleAllDay()
+        assert 'Duration' in card_texts(sk)
+        g.CreateType('task')
+        assert 'Duration' not in card_texts(sk)
+        g.CardClose()
+        sk.check_clean()
+    finally:
+        sk.close()
+
+    # Edit form in Italian + dark theme: non-recurring event AND recurring event (no All day row)
+    sk = edit_skin(Language='it', Theme='dark')
+    try:
+        m, g = sk.mock, sk.g
+        open_card(sk, 'EvBg%d' % event_meter(sk, 'Lezione'))
+        g.ItemEdit()
+        texts = card_texts(sk)
+        assert 'Durata' in texts and '1h' in texts, texts
+        press(sk)
+        run_action(sk, m.opt(card_el(sk, '1h'), 'LeftMouseUpAction'))
+        ptexts = card_texts(sk)
+        for want in ('Durata', 'Ore', 'Minuti', 'Scrivi', 'Annulla', 'Applica'):
+            assert want in ptexts, (want, ptexts)
+        # Type button inside duration picker opens MeasureTimeInput and saves 2h 30m
+        m.bangs.clear()
+        run_action(sk, m.opt(card_el(sk, 'Scrivi'), 'LeftMouseUpAction'))
+        assert ['!CommandMeasure', 'MeasureTimeInput', 'ExecuteBatch 1'] in m.bangs
+        m.vars['CreateTime'] = '2 ore e 30 min'
+        g.TimeSubmit()
+        assert '2h 30m' in card_texts(sk), card_texts(sk)
+        h0 = int(clock_of(utc(2027, 3, 3, 10))[:2])
+        g.ItemSave()
+        url = task_params(sk)[-1]
+        assert 'end=' + enc(utc_of_local(2027, 3, 3, h0 + 2, 30)) in url, url
+
+        # Recurring event edit (All day is hidden, dedicated Duration row is shown)
+        open_card(sk, 'EvBg%d' % event_meter(sk, 'Daily'))
+        g.ItemEdit()
+        texts = card_texts(sk)
+        assert 'Tutto il giorno' not in texts and 'Durata' in texts and '30m' in texts, texts
+        press(sk)
+        run_action(sk, m.opt(card_el(sk, '30m'), 'LeftMouseUpAction'))
+        run_action(sk, m.opt(card_el(sk, '1h 30m'), 'LeftMouseUpAction'))
+        assert '1h 30m' in card_texts(sk)
+        g.CardClose()
+        sk.check_clean()
+    finally:
+        sk.close()
+
+
 def main():
     tests = [(n, f) for n, f in sorted(globals().items()) if n.startswith('test_') and callable(f)]
     failed = 0
