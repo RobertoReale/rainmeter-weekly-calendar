@@ -7062,8 +7062,9 @@ def test_undo_drag_and_resize_event_and_task():
         m, g = sk.mock, sk.g
         os.makedirs(os.path.join(sk.dir, '@Resources', 'ZOrder'), exist_ok=True)
         undo_path = os.path.join(sk.dir, '@Resources', 'ZOrder', 'Undo.txt')
-        assert not m.shown('BtnUndo') and not m.shown('ToastBg')
-        assert not os.path.exists(undo_path)
+        redo_path = os.path.join(sk.dir, '@Resources', 'ZOrder', 'Redo.txt')
+        assert not m.shown('BtnUndo') and not m.shown('BtnRedo') and not m.shown('ToastBg')
+        assert not os.path.exists(undo_path) and not os.path.exists(redo_path)
 
         # 1. Drag a timed event ("Lezione") from Wednesday 10:00 to Friday 11:45
         i = event_meter(sk, 'Lezione')
@@ -7078,8 +7079,13 @@ def test_undo_drag_and_resize_event_and_task():
         assert m.shown('ToastBg') and 'Evento spostato' in m.opt('ToastTx', 'Text')
         assert m.opt('ToastAct', 'Text') == 'Annulla'
         assert m.shown('BtnUndo') and 'Annulla' in m.opt('BtnUndoTxt', 'Text')
+        assert 'ItemUndo()' in m.opt('BtnUndo', 'LeftMouseUpAction')
         assert 'Lezione' in sk.tip('BtnUndo') and 'Ctrl+Z' in sk.tip('BtnUndo')
-        assert os.path.exists(undo_path)
+        assert m.shown('BtnRedo') and 'Ripristina' in m.opt('BtnRedoTxt', 'Text')
+        assert m.opt('BtnRedo', 'LeftMouseUpAction') == '' and not sk.tip('BtnRedo')
+        undo_x, redo_x = int(m.opt('BtnUndo', 'X')), int(m.opt('BtnRedo', 'X'))
+        assert undo_x + int(m.opt('BtnUndo', 'W')) < redo_x
+        assert os.path.exists(undo_path) and not os.path.exists(redo_path)
 
         # Finish the move request to Google, then let the 8s toast expire
         m.measure_values['MeasureTaskAction'] = 'OK'
@@ -7088,7 +7094,8 @@ def test_undo_drag_and_resize_event_and_task():
         g.Tick()
         assert not m.shown('ToastBg')
         # Toolbar Undo button and Undo.txt (Ctrl+Z) remain available even after the toast disappears!
-        assert m.shown('BtnUndo') and os.path.exists(undo_path)
+        assert m.shown('BtnUndo') and 'ItemUndo()' in m.opt('BtnUndo', 'LeftMouseUpAction')
+        assert os.path.exists(undo_path) and not os.path.exists(redo_path)
 
         # Undo restores "Lezione" back to Wednesday at 10:00 and sends the reverse moveevent to Google
         m.bangs.clear()
@@ -7096,11 +7103,34 @@ def test_undo_drag_and_resize_event_and_task():
         assert list(event_meters(sk, 'Lezione')) == [2]
         assert task_params(sk) == ['-s -f -L -m 30 ' + SCRIPT_URL + '?action=moveevent&cal=me%40example.com'
                                    '&uid=abc123%40google.com&start=2027-03-03T10%3A00%3A00Z&end=2027-03-03T11%3A00%3A00Z']
-        assert not m.shown('BtnUndo') and not os.path.exists(undo_path)
+        # Undo disables and Redo activates in place (buttons do not shift under the mouse)
+        assert m.shown('BtnUndo') and m.opt('BtnUndo', 'LeftMouseUpAction') == '' and not os.path.exists(undo_path)
+        assert m.shown('BtnRedo') and 'ItemRedo()' in m.opt('BtnRedo', 'LeftMouseUpAction') and os.path.exists(redo_path)
+        assert 'Lezione' in sk.tip('BtnRedo') and 'Ctrl+Y' in sk.tip('BtnRedo')
+        assert int(m.opt('BtnUndo', 'X')) == undo_x and int(m.opt('BtnRedo', 'X')) == redo_x
         m.measure_values['MeasureTaskAction'] = 'OK'
         g.TaskResult()
 
-        # 2. Resize bottom edge of "Lezione", then undo
+        # Redo moves "Lezione" back to Friday 11:45 and re-enables Undo
+        m.bangs.clear()
+        g.ItemRedo()
+        assert list(event_meters(sk, 'Lezione')) == [4]
+        assert task_params(sk) == ['-s -f -L -m 30 ' + SCRIPT_URL + '?action=moveevent&cal=me%40example.com'
+                                   '&uid=abc123%40google.com&start=2027-03-05T11%3A45%3A00Z&end=2027-03-05T12%3A45%3A00Z']
+        assert 'ItemUndo()' in m.opt('BtnUndo', 'LeftMouseUpAction') and os.path.exists(undo_path)
+        assert m.opt('BtnRedo', 'LeftMouseUpAction') == '' and not os.path.exists(redo_path)
+        m.measure_values['MeasureTaskAction'] = 'OK'
+        g.TaskResult()
+
+        # Undo once more so "Lezione" is back on Wednesday 10:00 for the resize test
+        m.bangs.clear()
+        g.ItemUndo()
+        assert list(event_meters(sk, 'Lezione')) == [2]
+        assert os.path.exists(redo_path)
+        m.measure_values['MeasureTaskAction'] = 'OK'
+        g.TaskResult()
+
+        # 2. Resize bottom edge of "Lezione" (clears redo stack), then undo and redo
         i = event_meter(sk, 'Lezione')
         h_orig = int(m.opt('EvBg%d' % i, 'H'))
         g.DragEvent(i, h_orig - 2, 20)
@@ -7108,17 +7138,30 @@ def test_undo_drag_and_resize_event_and_task():
         g.DragSlot(k_end)
         g.DragSlotDrop(k_end)
         assert m.shown('ToastBg') and 'Orario modificato' in m.opt('ToastTx', 'Text')
-        assert int(m.opt('EvBg%d' % event_meter(sk, 'Lezione'), 'H')) > h_orig
+        assert not os.path.exists(redo_path) and m.opt('BtnRedo', 'LeftMouseUpAction') == ''
+        h_big = int(m.opt('EvBg%d' % event_meter(sk, 'Lezione'), 'H'))
+        assert h_big > h_orig
         m.measure_values['MeasureTaskAction'] = 'OK'
         g.TaskResult()
         m.bangs.clear()
         g.ItemUndo()
         assert int(m.opt('EvBg%d' % event_meter(sk, 'Lezione'), 'H')) == h_orig
         assert task_params(sk)[-1].endswith('&start=2027-03-03T10%3A00%3A00Z&end=2027-03-03T11%3A00%3A00Z')
+        assert os.path.exists(redo_path) and 'ItemRedo()' in m.opt('BtnRedo', 'LeftMouseUpAction')
+        m.measure_values['MeasureTaskAction'] = 'OK'
+        g.TaskResult()
+        m.bangs.clear()
+        g.ItemRedo()
+        assert int(m.opt('EvBg%d' % event_meter(sk, 'Lezione'), 'H')) == h_big
+        assert task_params(sk)[-1].endswith('&start=2027-03-03T10%3A00%3A00Z&end=2027-03-03T12%3A45%3A00Z')
+        m.measure_values['MeasureTaskAction'] = 'OK'
+        g.TaskResult()
+        g.ItemUndo()
+        assert int(m.opt('EvBg%d' % event_meter(sk, 'Lezione'), 'H')) == h_orig
         m.measure_values['MeasureTaskAction'] = 'OK'
         g.TaskResult()
 
-        # 3. Drag an all-day event ("Gita") and a task ("Simulazione") in sequence, then undo both (LIFO)
+        # 3. Drag an all-day event ("Gita") and a task ("Simulazione") in sequence, then undo & redo both (LIFO)
         chips = [j for j in range(1, 71) if m.shown('ADTx%d' % j) and m.opt('ADTx%d' % j, 'Text') == 'Gita']
         assert [chip_col(sk, j) for j in chips] == [3, 4]
         g.DragStart(chips[0])
@@ -7140,12 +7183,13 @@ def test_undo_drag_and_resize_event_and_task():
         m.measure_values['MeasureTaskAction'] = 'OK'
         g.TaskResult()
 
-        # First undo restores the task ("Simulazione") to its original column
+        # First undo restores the task ("Simulazione") to its original column; BOTH Undo and Redo are active
         m.bangs.clear()
         g.ItemUndo()
         assert chip_col(sk, task_chip(sk)) == t_col0
         assert task_params(sk)[-1].endswith('?action=move&list=L1&task=t-open&due=2027-03-03')
-        assert m.shown('BtnUndo')  # second undo ("Gita") is still in the stack!
+        assert 'ItemUndo()' in m.opt('BtnUndo', 'LeftMouseUpAction') and os.path.exists(undo_path)
+        assert 'ItemRedo()' in m.opt('BtnRedo', 'LeftMouseUpAction') and os.path.exists(redo_path)
         m.measure_values['MeasureTaskAction'] = 'OK'
         g.TaskResult()
 
@@ -7154,7 +7198,159 @@ def test_undo_drag_and_resize_event_and_task():
         g.ItemUndo()
         assert sorted(chip_col(sk, j) for j in range(1, 71) if m.shown('ADTx%d' % j) and m.opt('ADTx%d' % j, 'Text') == 'Gita') == [3, 4]
         assert task_params(sk)[-1].endswith('?action=moveevent&cal=me%40example.com&uid=trip%40google.com&date=2027-03-04&days=2')
-        assert not m.shown('BtnUndo') and not os.path.exists(undo_path)
+        assert m.opt('BtnUndo', 'LeftMouseUpAction') == '' and not os.path.exists(undo_path)
+        assert 'ItemRedo()' in m.opt('BtnRedo', 'LeftMouseUpAction') and os.path.exists(redo_path)
+        m.measure_values['MeasureTaskAction'] = 'OK'
+        g.TaskResult()
+
+        # First redo moves "Gita" back to columns 1 and 2
+        m.bangs.clear()
+        g.ItemRedo()
+        assert sorted(chip_col(sk, j) for j in range(1, 71) if m.shown('ADTx%d' % j) and m.opt('ADTx%d' % j, 'Text') == 'Gita') == [1, 2]
+        assert task_params(sk)[-1].endswith('?action=moveevent&cal=me%40example.com&uid=trip%40google.com&date=2027-03-02&days=2')
+        assert os.path.exists(undo_path) and os.path.exists(redo_path)
+        m.measure_values['MeasureTaskAction'] = 'OK'
+        g.TaskResult()
+
+        # Second redo moves "Simulazione" back to column 5
+        m.bangs.clear()
+        g.ItemRedo()
+        assert chip_col(sk, task_chip(sk)) == 5
+        assert task_params(sk)[-1].endswith('?action=move&list=L1&task=t-open&due=2027-03-06')
+        assert os.path.exists(undo_path) and not os.path.exists(redo_path)
+        assert m.opt('BtnRedo', 'LeftMouseUpAction') == ''
+        m.measure_values['MeasureTaskAction'] = 'OK'
+        g.TaskResult()
+        sk.check_clean()
+    finally:
+        sk.close()
+
+
+def test_redo_delete_overdue_queued_and_narrow_toolbar():
+    ini = open(INI_FILE, encoding='utf-8').read()
+    for meter in ('BtnRedo', 'BtnRedoTxt'):
+        assert 'ItemRedo()' in ini.split('[%s]' % meter)[1].split('\n\n')[0]
+
+    # 1. Pending deletion: Undo restores, Redo re-deletes with UndoSeconds toast, Tick sends delete & hides pair
+    sk = edit_skin(Language='en')
+    try:
+        m, g = sk.mock, sk.g
+        zdir = os.path.join(sk.dir, '@Resources', 'ZOrder')
+        os.makedirs(zdir, exist_ok=True)
+        undo_path = os.path.join(zdir, 'Undo.txt')
+        redo_path = os.path.join(zdir, 'Redo.txt')
+
+        def lezione():
+            return any(t.startswith('Lezione') for t in sk.event_titles())
+
+        open_card(sk, 'EvBg%d' % event_meter(sk, 'Lezione'))
+        g.ItemDelete('one')
+        assert not lezione() and m.shown('ToastBg')
+        assert os.path.exists(undo_path) and not os.path.exists(redo_path)
+
+        # Undo brings it back and activates Redo
+        g.ItemUndo()
+        assert lezione() and not m.shown('ToastBg') and not task_params(sk)
+        assert not os.path.exists(undo_path) and os.path.exists(redo_path)
+        assert 'Ctrl+Y' in sk.tip('BtnRedo') and 'Event deleted' in sk.tip('BtnRedo')
+
+        # Redo hides it again and restarts the UndoSeconds snackbar without sending yet
+        m.bangs.clear()
+        g.ItemRedo()
+        assert not lezione() and m.shown('ToastBg') and not task_params(sk)
+        assert ['!EnableMeasure', 'MeasureTick'] in m.bangs
+        assert os.path.exists(undo_path) and not os.path.exists(redo_path)
+
+        # After UndoSeconds, delete is sent and both Undo/Redo buttons disappear (empty stacks)
+        sk.at(2027, 3, 3, 8, 0, 10)
+        g.Tick()
+        assert task_params(sk) and 'action=deleteevent' in task_params(sk)[-1]
+        assert not m.shown('BtnUndo') and not m.shown('BtnRedo')
+        assert not os.path.exists(undo_path) and not os.path.exists(redo_path)
+        m.measure_values['MeasureTaskAction'] = 'OK'
+        g.TaskResult()
+
+        # 2. Queued move cancelled by Undo and re-queued by Redo (while an earlier request is in flight)
+        i = event_meter(sk, 'Mia riunione')
+        s0 = clock_of(utc(2027, 3, 3, 14))
+        h0 = int(s0[:2])
+        # First move goes in flight (taskBusy)
+        g.DragEvent(i, 0)
+        g.DragOver(3)
+        k1 = slot_of(sk, '%02d:00' % h0)
+        g.DragSlot(k1)
+        g.DragSlotDrop(k1)
+        assert list(event_meters(sk, 'Mia riunione')) == [3]
+        # Second move sits in taskQueue behind the first
+        i2 = event_meter(sk, 'Mia riunione')
+        g.DragEvent(i2, 0)
+        g.DragOver(4)
+        g.DragSlot(k1)
+        g.DragSlotDrop(k1)
+        assert list(event_meters(sk, 'Mia riunione')) == [4]
+        # Undo cancels the queued second move locally
+        g.ItemUndo()
+        assert list(event_meters(sk, 'Mia riunione')) == [3]
+        assert os.path.exists(redo_path)
+        # Redo re-queues the second move
+        g.ItemRedo()
+        assert list(event_meters(sk, 'Mia riunione')) == [4]
+        assert not os.path.exists(redo_path)
+        m.measure_values['MeasureTaskAction'] = 'OK'
+        g.TaskResult()
+        m.measure_values['MeasureTaskAction'] = 'OK'
+        g.TaskResult()
+        sk.check_clean()
+    finally:
+        sk.close()
+
+    # 3. OverdueMove: Undo restores tasks, Redo moves them to today again
+    sk = overdue_skin(('a', '20270301'), ('b', '20270302'), Language='it')
+    try:
+        m, g = sk.mock, sk.g
+        g.OverdueMove()
+        assert overdue_days(sk)['Task a'] == 3 and overdue_days(sk)['Task b'] == 3
+        g.ItemUndo()
+        assert overdue_days(sk)['Task a'] == 1 and overdue_days(sk)['Task b'] == 2
+        assert m.shown('BtnOverdue') and 'ItemRedo()' in m.opt('BtnRedo', 'LeftMouseUpAction')
+        g.ItemRedo()
+        assert overdue_days(sk)['Task a'] == 3 and overdue_days(sk)['Task b'] == 3
+        assert not m.shown('BtnOverdue') and m.shown('ToastBg')
+        sk.at(2027, 3, 3, 8, 0, 10)
+        g.Tick()
+        assert task_params(sk) and 'action=move' in task_params(sk)[0]
+        sk.check_clean()
+    finally:
+        sk.close()
+
+    # 4. Narrow toolbar compacts BOTH Undo (↶) and Redo (↷) to 32x32 circles with no overlap
+    sk = edit_skin(Language='en', Width=980, CountdownDate='2027-04-03', CountdownTitle='Exam')
+    try:
+        m, g = sk.mock, sk.g
+        zdir = os.path.join(sk.dir, '@Resources', 'ZOrder')
+        os.makedirs(zdir, exist_ok=True)
+        # Stale Undo.txt / Redo.txt are removed on Initialize()
+        open(os.path.join(zdir, 'Undo.txt'), 'w').write('WeeklyCalendar')
+        open(os.path.join(zdir, 'Redo.txt'), 'w').write('WeeklyCalendar')
+        g.Initialize()
+        assert not os.path.exists(os.path.join(zdir, 'Undo.txt'))
+        assert not os.path.exists(os.path.join(zdir, 'Redo.txt'))
+
+        i = event_meter(sk, 'Lezione')
+        s0 = clock_of(utc(2027, 3, 3, 10))
+        k = slot_of(sk, '%02d:00' % int(s0[:2]))
+        g.DragEvent(i, 0)
+        g.DragOver(4)
+        g.DragSlot(k)
+        g.DragSlotDrop(k)
+        assert m.shown('TbCountdownBg')
+        assert m.shown('BtnUndo') and m.shown('BtnRedo')
+        assert m.opt('BtnUndoTxt', 'Text') == '\u21b6' and int(m.opt('BtnUndo', 'W')) == 32
+        assert m.opt('BtnRedoTxt', 'Text') == '\u21b7' and int(m.opt('BtnRedo', 'W')) == 32
+        ux, rx = int(m.opt('BtnUndo', 'X')), int(m.opt('BtnRedo', 'X'))
+        cd_right = int(m.opt('TbCountdownBg', 'X')) + int(m.opt('TbCountdownBg', 'W'))
+        sw_x = int(m.opt('ViewSegBg', 'X'))
+        assert cd_right + 16 <= ux and ux + 32 < rx and rx + 32 < sw_x
         sk.check_clean()
     finally:
         sk.close()

@@ -312,12 +312,14 @@ static class ZOrderHelper
     {
         bool typedNow = File.Exists(typedPath);
         bool undoNow = File.Exists(undoPath);
-        bool typedOpened = typedNow && !hasTyped;
+        bool redoNow = File.Exists(redoPath);
+        bool opened = (typedNow && !hasTyped) || (undoNow && !hasUndo) || (redoNow && !hasRedo);
         bool wasOn = hookOn;
         hasTyped = typedNow;
         hasUndo = undoNow;
+        hasRedo = redoNow;
         UpdateHook();
-        if (typedOpened && wasOn && hookOn) RefreshHook();
+        if (opened && wasOn && hookOn) RefreshHook();
         if (typing != null && !typing.Enabled && (typedNow || File.Exists(resizePath))) typing.Start();
     }
 
@@ -860,6 +862,7 @@ static class ZOrderHelper
     static volatile bool hookInstalled;
     static volatile bool hasTyped;
     static volatile bool hasUndo;
+    static volatile bool hasRedo;
     static bool swallowEnterUp;
     const uint WM_APP = 0x8000;
 
@@ -870,6 +873,7 @@ static class ZOrderHelper
 
     static readonly string findPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Find.txt");
     static readonly string undoPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Undo.txt");
+    static readonly string redoPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Redo.txt");
     static string fnFile;
     static volatile FindBox fn;
     static volatile IntPtr fnBox;
@@ -958,7 +962,7 @@ static class ZOrderHelper
     static void UpdateHook()
     {
         FindBox b = fn;
-        Hook(plRows != null || (b != null && b.rows > 0) || hasTyped || hasUndo);
+        Hook(plRows != null || (b != null && b.rows > 0) || hasTyped || hasUndo || hasRedo);
     }
 
     static void EnsureHookThread()
@@ -1051,7 +1055,7 @@ static class ZOrderHelper
                     return new IntPtr(1);
                 }
                 if (vk == 0x0D) swallowEnterUp = false;
-                if (vk == 0x5A && UndoKey()) return new IntPtr(1);
+                if ((vk == 0x5A || vk == 0x59) && UndoRedoKey(vk)) return new IntPtr(1);
             }
             else if (msg == 0x101 && vk == 0x0D && swallowEnterUp) // WM_KEYUP
             {
@@ -1062,26 +1066,36 @@ static class ZOrderHelper
         return CallNextHookEx(IntPtr.Zero, code, wp, lp);
     }
 
-    // Ctrl+Z (0x5A) while the cursor is over the skin and no text box is open: undoes the last move/deletion
-    static bool UndoKey()
+    // Ctrl+Z (0x5A): undo; Ctrl+Y (0x59) or Ctrl+Shift+Z: redo, while the cursor is over the skin and no text box is open
+    static bool UndoRedoKey(int vk)
     {
-        if (hasTyped || !hasUndo) return false;
-        if ((GetAsyncKeyState(0x11) & 0x8000) == 0) return false; // Ctrl
-        if ((GetAsyncKeyState(0x10) & 0x8000) != 0 || (GetAsyncKeyState(0x12) & 0x8000) != 0) return false; // Shift, Alt
+        if (hasTyped) return false;
+        bool ctrl = (GetAsyncKeyState(0x11) & 0x8000) != 0 || (GetAsyncKeyState(0xA2) & 0x8000) != 0 || (GetAsyncKeyState(0xA3) & 0x8000) != 0;
+        if (!ctrl) return false;
+        bool alt = (GetAsyncKeyState(0x12) & 0x8000) != 0 || (GetAsyncKeyState(0xA4) & 0x8000) != 0 || (GetAsyncKeyState(0xA5) & 0x8000) != 0;
+        if (alt) return false;
+        bool shift = (GetAsyncKeyState(0x10) & 0x8000) != 0 || (GetAsyncKeyState(0xA0) & 0x8000) != 0 || (GetAsyncKeyState(0xA1) & 0x8000) != 0;
+        bool redo;
+        if (vk == 0x5A) redo = shift;
+        else if (vk == 0x59 && !shift) redo = true;
+        else return false;
+        if (redo ? !hasRedo : !hasUndo) return false;
         POINT p;
         if (!GetCursorPos(out p)) return false;
         IntPtr w = GetAncestor(WindowFromPoint(p), GA_ROOT);
         uint pid;
         GetWindowThreadProcessId(w, out pid);
         if (w == IntPtr.Zero || pid != rainmeterPid || ClassOf(w) != "RainmeterMeterWindow") return false;
+        string path = redo ? redoPath : undoPath;
+        string call = redo ? "ItemRedo()" : "ItemUndo()";
         Post(delegate
         {
             string config;
-            try { config = File.ReadAllText(undoPath, Utf8).Trim(); }
+            try { config = File.ReadAllText(path, Utf8).Trim(); }
             catch (IOException) { return; }
             catch (UnauthorizedAccessException) { return; }
             if (config != "" && !config.Contains("\""))
-                Bang(string.Format("!CommandMeasure MeasureScript \"ItemUndo()\" \"{0}\"", config));
+                Bang(string.Format("!CommandMeasure MeasureScript \"{0}\" \"{1}\"", call, config));
         });
         return true;
     }
