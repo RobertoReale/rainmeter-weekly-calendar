@@ -25,7 +25,7 @@
  *   ?action=editevent|moveevent&cal=..&uid=<iCal UID>[&orig=..][&scope=all][&title=..]
  *                      [&location=..][&desc=..][&start=..&end=..|&date=..&days=..]
  *                      [&rrule=..][&tocal=<calendar id>][&color=<1..11 or empty>]
- *   ?action=deleteevent&cal=..&uid=..[&orig=..]&scope=one|all
+ *   ?action=deleteevent&cal=..&uid=..[&orig=..]&scope=one|following|all
  * "orig" is the original start of one occurrence of a recurring event (UTC, or the date
  * of an all-day event). "rrule" is FREQ=DAILY|WEEKLY|MONTHLY|YEARLY, optionally with
  * ;BYDAY=MO,TU,..., ;BYMONTH=<month> and ;BYMONTHDAY=<day>. An edit with scope=all changes
@@ -375,16 +375,58 @@ function editSeries(p, patch, times) {
   return series;
 }
 
-// scope=one: the event, or only occurrence orig of a recurring one; scope=all: the series
+// scope=one: the event, or only occurrence orig of a recurring one;
+// scope=following: occurrence orig and every following one (by setting UNTIL on the series,
+// or removing the series when orig is its first occurrence);
+// scope=all: the whole series
 function deleteEvent(p) {
   try {
+    var cal = p.cal || 'primary';
+    if (p.scope === 'following') return deleteFollowing(p, cal);
     var ev = findEvent(p.scope === 'all' ? { cal: p.cal, uid: p.uid } : p);
     if (typeof ev === 'string') return ev;
-    Calendar.Events.remove(p.cal || 'primary', ev.target.id);
+    Calendar.Events.remove(cal, ev.target.id);
     return 'OK';
   } catch (err) {
     return 'ERROR ' + err.message;
   }
+}
+
+function deleteFollowing(p, cal) {
+  var ev = findEvent({ cal: p.cal, uid: p.uid });
+  if (typeof ev === 'string') return ev;
+  var series = ev.series;
+  if (!series.recurrence || !series.recurrence.length) {
+    Calendar.Events.remove(cal, series.id);
+    return 'OK';
+  }
+  if (!p.orig) return 'ERROR missing orig';
+  var allDay = DATE.test(p.orig);
+  if (!allDay && !UTC_TIME.test(p.orig)) return 'ERROR bad time';
+  var origMs = allDay ? Date.parse(p.orig + 'T00:00:00Z') : Date.parse(p.orig);
+  var st = series.start || {};
+  var seriesAllDay = st.date ? true : (st.dateTime ? false : allDay);
+  var startMs = st.date ? Date.parse(st.date + 'T00:00:00Z') : (st.dateTime ? Date.parse(st.dateTime) : NaN);
+  if (!isNaN(startMs) && origMs <= startMs) {
+    Calendar.Events.remove(cal, series.id);
+    return 'OK';
+  }
+  var untilStr = seriesAllDay
+    ? new Date(origMs - 86400000).toISOString().slice(0, 10).replace(/-/g, '')
+    : new Date(origMs - 1000).toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z');
+  var hasRrule = false;
+  var rec = series.recurrence.map(function (line) {
+    if (!/^RRULE:/i.test(line)) return line;
+    hasRrule = true;
+    var parts = line.slice(6).split(';').filter(function (part) {
+      return part && !/^(UNTIL|COUNT)=/i.test(part);
+    });
+    parts.push('UNTIL=' + untilStr);
+    return 'RRULE:' + parts.join(';');
+  });
+  if (!hasRrule) return 'ERROR change it in Google Calendar';
+  Calendar.Events.patch({ recurrence: rec }, cal, series.id);
+  return 'OK';
 }
 
 // Run this once from the editor (Run > test) to grant access and preview the feed.
@@ -420,9 +462,10 @@ function buildFeed() {
   var dueMin = new Date(now.getTime() - DAYS_BACK * 86400000).toISOString();
   var dueMax = new Date(now.getTime() + DAYS_AHEAD * 86400000).toISOString();
   // X-WC-VERSION: what this script can do (2: lists, notes, places, descriptions, repeats;
-  // 3: a new repeat or calendar of an event; 4: per-event Google Calendar colors)
+  // 3: a new repeat or calendar of an event; 4: per-event Google Calendar colors;
+  // 5: delete this and following occurrences of a recurring event)
   var out = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//WeeklyCalendar//Google Tasks//EN',
-             'CALSCALE:GREGORIAN', 'X-WR-CALNAME:Google Tasks', 'X-WC-VERSION:4'];
+             'CALSCALE:GREGORIAN', 'X-WR-CALNAME:Google Tasks', 'X-WC-VERSION:5'];
 
   // Per-event colors set in Google Calendar (which Google's iCal address omits)
   if (typeof Calendar !== 'undefined') {

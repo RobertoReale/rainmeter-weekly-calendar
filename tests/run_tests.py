@@ -4324,14 +4324,14 @@ process.stdout.write(JSON.stringify({
     out = json.loads(res.stdout)
     C = 'me@example.com'
     feed = out['feed']
-    assert ('X-WR-CALNAME:Google Tasks\r\nX-WC-VERSION:4\r\nX-WC-LIST;ID=L1;DEFAULT=1:Le mie attività\r\n'
+    assert ('X-WR-CALNAME:Google Tasks\r\nX-WC-VERSION:5\r\nX-WC-LIST;ID=L1;DEFAULT=1:Le mie attività\r\n'
             'X-WC-LIST;ID=L2:Sport\\, palestra\r\nBEGIN:VEVENT') in feed, feed
     lua = new_runtime(MockSkin({}, ini_sections()))
     wc = lua.globals()._WC
     wc.cfg.lang, wc.cfg.showDeclined, wc.cfg.scriptFeed = wc.LANGS.en, True, 3
     wc.parseICS(feed, 3)
     lists = wc.edit.taskLists
-    assert wc.edit.scriptV == 4 and [(lists[i].id, lists[i].title, lists[i].default) for i in (1, 2)] == \
+    assert wc.edit.scriptV == 5 and [(lists[i].id, lists[i].title, lists[i].default) for i in (1, 2)] == \
         [('L1', 'Le mie attività', True), ('L2', 'Sport, palestra', False)]
     assert out['task'] == ['OK T1', [['tinsert', {'title': 'Esame', 'notes': 'riga 1\nriga 2', 'due': '2027-03-05T00:00:00.000Z'}, 'L2']]]
     assert out['taskLong'] == ['ERROR notes too long', []]
@@ -6675,7 +6675,7 @@ console.log(JSON.stringify({
     assert res.returncode == 0, res.stderr
     out = json.loads(res.stdout)
     feed = out['feed']
-    assert 'X-WC-VERSION:4\r\n' in feed, feed
+    assert 'X-WC-VERSION:5\r\n' in feed, feed
     assert 'X-WC-ECOLOR;UID=col1@google.com:11\r\n' in feed, feed
     assert 'X-WC-ECOLOR;UID=rec@google.com;ORIG=2027-03-05T10:00:00Z:2\r\n' in feed, feed
     assert 'noc@google.com' not in feed and 'del@google.com' not in feed, feed
@@ -7671,6 +7671,203 @@ def test_duration_picker_and_parser():
         sk.check_clean()
     finally:
         sk.close()
+
+
+def test_delete_recurring_following_events():
+    v4_ics = open(os.path.join(FIXTURES, 'tasks_v3.ics'), encoding='utf-8').read().replace('X-WC-VERSION:3', 'X-WC-VERSION:4')
+    v5_ics = open(os.path.join(FIXTURES, 'tasks_v3.ics'), encoding='utf-8').read().replace('X-WC-VERSION:3', 'X-WC-VERSION:5')
+    # Script v4: hides "This and following events", shows update hint, ignores ItemDelete('following')
+    sk = edit_skin(TasksToken='t')
+    try:
+        m, g = sk.mock, sk.g
+        open(os.path.join(sk.dir, 'DownloadFile', 'calendar3.ics'), 'w', encoding='utf-8', newline='').write(v4_ics)
+        g.Reload(3)
+        assert g._WC.edit.scriptV == 4
+        open_card(sk, 'EvBg%d' % event_meters(sk, 'Daily')[2])
+        g.ItemDeleteAsk(1)
+        texts = card_texts(sk)
+        assert 'This event' in texts and 'All events' in texts and 'Cancel' in texts, texts
+        assert 'This and following events' not in texts, texts
+        assert any('update the Tasks script' in t.replace('#CRLF#', ' ') for t in texts), texts
+        g.ItemDelete('following')
+        assert sorted(event_meters(sk, 'Daily')) == [0, 1, 2, 3, 4] and not task_params(sk)
+        g.CardClose()
+        sk.check_clean()
+    finally:
+        sk.close()
+
+    # Script v5: EN and IT layout bounds (no overflow or overlap)
+    for lang, labels in (
+        ('en', ('This event', 'This and following events', 'All events', 'Cancel')),
+        ('it', ('Questo evento', 'Questo e i successivi', 'Tutti gli eventi', 'Annulla')),
+    ):
+        sk = edit_skin(Language=lang, TasksToken='t')
+        try:
+            m, g = sk.mock, sk.g
+            open(os.path.join(sk.dir, 'DownloadFile', 'calendar3.ics'), 'w', encoding='utf-8', newline='').write(v5_ics)
+            g.Reload(3)
+            open_card(sk, 'EvBg%d' % event_meters(sk, 'Daily')[2])
+            g.ItemDeleteAsk(1)
+            texts = card_texts(sk)
+            for lbl in labels:
+                assert lbl in texts, (lang, lbl, texts)
+            assert not any('Tasks script' in t or 'script Tasks' in t for t in texts), texts
+            card_x = float(m.opt('CrCard', 'X')) + 12
+            card_y = float(m.opt('CrCard', 'Y')) + 12
+            card_w = float(m.opt('CrCard', 'W')) - 24
+            card_h = float(m.opt('CrCard', 'H')) - 24
+            boxes = []
+            for lbl in labels:
+                meter = card_el(sk, lbl)
+                cx, cy = float(m.opt(meter, 'X')), float(m.opt(meter, 'Y'))
+                w, h = float(m.opt(meter, 'W')), float(m.opt(meter, 'H'))
+                x0, x1, y0, y1 = cx - w / 2, cx + w / 2, cy - h / 2, cy + h / 2
+                assert x0 >= card_x and x1 <= card_x + card_w, (lang, lbl, x0, x1, card_x, card_x + card_w)
+                assert y0 >= card_y and y1 <= card_y + card_h, (lang, lbl, y0, y1, card_y, card_y + card_h)
+                boxes.append((lbl, x0, y0, x1, y1))
+            for i, (la, ax0, ay0, ax1, ay1) in enumerate(boxes):
+                for lb, bx0, by0, bx1, by1 in boxes[i + 1:]:
+                    assert not (ax0 < bx1 and bx0 < ax1 and ay0 < by1 and by0 < ay1), (lang, la, lb)
+            g.CardClose()
+            sk.check_clean()
+        finally:
+            sk.close()
+
+    # Script v5: end-to-end delete following, Undo/Redo, multi-week hiding, feed reconciliation, error rollback
+    unbounded_ics = EDIT_ICS.replace('RRULE:FREQ=DAILY;COUNT=5', 'RRULE:FREQ=DAILY')
+    sk = edit_skin(TasksToken='t')
+    try:
+        m, g = sk.mock, sk.g
+        open(os.path.join(sk.dir, 'DownloadFile', 'calendar1.ics'), 'w', encoding='utf-8', newline='').write(unbounded_ics)
+        open(os.path.join(sk.dir, 'DownloadFile', 'calendar3.ics'), 'w', encoding='utf-8', newline='').write(v5_ics)
+        g.Reload(1)
+        g.Reload(3)
+        assert sorted(event_meters(sk, 'Daily')) == [0, 1, 2, 3, 4, 5, 6]
+        # Edit Thu locally first: deleting following from Wed must still hide Thu
+        open_card(sk, 'EvBg%d' % event_meters(sk, 'Daily')[3])
+        g.ItemEdit()
+        m.vars['CreateTitle'] = 'Daily Thu'
+        g.ItemSave()
+        m.measure_values['MeasureTaskAction'] = 'OK'
+        g.TaskResult()
+        # Delete this and following starting Wed (col 2)
+        open_card(sk, 'EvBg%d' % event_meters(sk, 'Daily')[2])
+        g.ItemDeleteAsk(1)
+        run_action(sk, m.opt(card_el(sk, 'This and following events'), 'LeftMouseUpAction'))
+        assert sorted(event_meters(sk, 'Daily')) == [0, 1]
+        assert not event_meters(sk, 'Daily Thu')
+        # Undo restores Wed..Sun (and Thu's local edit) without sending
+        sent_before = len(task_params(sk))
+        g.ItemUndo()
+        assert sorted(event_meters(sk, 'Daily')) == [0, 1, 2, 3, 4, 5, 6]
+        assert len(task_params(sk)) == sent_before
+        # Redo hides Wed..Sun again and sends scope=following after UndoSeconds
+        g.ItemRedo()
+        assert sorted(event_meters(sk, 'Daily')) == [0, 1]
+        sk.at(2027, 3, 3, 8, 0, 9)
+        g.Tick()
+        assert task_params(sk)[-1] == ('-s -f -L -m 30 ' + SCRIPT_URL + '?action=deleteevent&cal=me%40example.com'
+                                       '&uid=rec%40google.com&orig=2027-03-03T09%3A00%3A00Z&scope=following&token=t')
+        m.measure_values['MeasureTaskAction'] = 'OK'
+        g.TaskResult()
+        # Future weeks are also hidden until feed updates
+        g.ShiftWeek(1)
+        assert event_meters(sk, 'Daily') == {}
+        g.ShiftWeek(-1)
+        assert sorted(event_meters(sk, 'Daily')) == [0, 1]
+        # Stale feed reload keeps edit.changes entry alive
+        g.Reload(1)
+        assert sorted(event_meters(sk, 'Daily')) == [0, 1]
+        # Updated feed (with UNTIL) reconciles and drops local override cleanly
+        truncated_ics = unbounded_ics.replace('RRULE:FREQ=DAILY', 'RRULE:FREQ=DAILY;UNTIL=20270303T085959Z')
+        open(os.path.join(sk.dir, 'DownloadFile', 'calendar1.ics'), 'w', encoding='utf-8', newline='').write(truncated_ics)
+        g.Reload(1)
+        assert sorted(event_meters(sk, 'Daily')) == [0, 1]
+        assert g._WC.edit.changes['1\x01rec@google.com\x01>'] is None
+        # Server refusal rolls back cleanly
+        open_card(sk, 'EvBg%d' % event_meters(sk, 'Daily')[1])
+        g.ItemDeleteAsk(1)
+        g.ItemDelete('following')
+        assert sorted(event_meters(sk, 'Daily')) == [0]
+        sk.at(2027, 3, 3, 8, 0, 20)
+        g.Tick()
+        m.measure_values['MeasureTaskAction'] = 'ERROR Backend Error'
+        g.TaskResult()
+        assert sorted(event_meters(sk, 'Daily')) == [0, 1]
+        sk.check_clean()
+    finally:
+        sk.close()
+
+
+def test_google_script_delete_following():
+    node = shutil.which('node')
+    if not node:
+        print('      (skipped: node not installed)')
+        return
+    import json
+    import subprocess
+    script = open(os.path.join(ROOT, 'tools', 'GoogleTasksFeed.gs'), encoding='utf-8').read()
+    harness = script + r"""
+var calls = [];
+var PropertiesService = { getScriptProperties: function () { return { getProperty: function () { return null; } }; } };
+var ContentService = { MimeType: { ICAL: 'ical' }, createTextOutput: function (s) {
+  return { text: s, setMimeType: function () { return this; } }; } };
+var EVENTS = {
+  'timed@google.com': [{ id: 't1', iCalUID: 'timed@google.com',
+    recurrence: ['RRULE:FREQ=DAILY;COUNT=10', 'EXDATE;TZID=Europe/Rome:20270302T100000'],
+    start: { dateTime: '2027-03-01T10:00:00+01:00', timeZone: 'Europe/Rome' },
+    end: { dateTime: '2027-03-01T10:30:00+01:00', timeZone: 'Europe/Rome' } }],
+  'until@google.com': [{ id: 'u1', iCalUID: 'until@google.com',
+    recurrence: ['RRULE:FREQ=WEEKLY;UNTIL=20271231T235959Z;BYDAY=MO,WE'],
+    start: { dateTime: '2027-03-01T10:00:00+01:00', timeZone: 'Europe/Rome' },
+    end: { dateTime: '2027-03-01T11:00:00+01:00', timeZone: 'Europe/Rome' } }],
+  'allday@google.com': [{ id: 'd1', iCalUID: 'allday@google.com',
+    recurrence: ['RRULE:FREQ=WEEKLY'],
+    start: { date: '2027-03-01' }, end: { date: '2027-03-02' } }],
+  'single@google.com': [{ id: 's1', iCalUID: 'single@google.com',
+    start: { dateTime: '2027-03-03T10:00:00Z' }, end: { dateTime: '2027-03-03T11:00:00Z' } }],
+  'rdate@google.com': [{ id: 'r1', iCalUID: 'rdate@google.com',
+    recurrence: ['RDATE:20270301T090000Z,20270305T090000Z'],
+    start: { dateTime: '2027-03-01T09:00:00Z' }, end: { dateTime: '2027-03-01T10:00:00Z' } }]
+};
+var Calendar = { Events: {
+  list: function (cal, a) { return { items: EVENTS[a.iCalUID] || [] }; },
+  patch: function (res, cal, id) { calls.push(['patch', res, cal, id]); },
+  remove: function (cal, id) { calls.push(['remove', cal, id]); }
+} };
+function w(p) { var n = calls.length; return [doGet({ parameter: p }).text, calls.slice(n)]; }
+var C = 'me@example.com';
+process.stdout.write(JSON.stringify({
+  timedMid: w({ action: 'deleteevent', cal: C, uid: 'timed@google.com', orig: '2027-03-04T09:00:00Z', scope: 'following' }),
+  timedFirst: w({ action: 'deleteevent', cal: C, uid: 'timed@google.com', orig: '2027-03-01T09:00:00Z', scope: 'following' }),
+  replaceUntil: w({ action: 'deleteevent', cal: C, uid: 'until@google.com', orig: '2027-03-10T09:00:00Z', scope: 'following' }),
+  allDayMid: w({ action: 'deleteevent', cal: C, uid: 'allday@google.com', orig: '2027-03-08', scope: 'following' }),
+  allDayFirst: w({ action: 'deleteevent', cal: C, uid: 'allday@google.com', orig: '2027-03-01', scope: 'following' }),
+  singleEv: w({ action: 'deleteevent', cal: C, uid: 'single@google.com', scope: 'following' }),
+  rdateOnly: w({ action: 'deleteevent', cal: C, uid: 'rdate@google.com', orig: '2027-03-05T09:00:00Z', scope: 'following' }),
+  missingOrig: w({ action: 'deleteevent', cal: C, uid: 'timed@google.com', scope: 'following' }),
+  badOrig: w({ action: 'deleteevent', cal: C, uid: 'timed@google.com', orig: 'not-a-date', scope: 'following' })
+}));
+"""
+    res = subprocess.run([node, '-e', harness], capture_output=True, encoding='utf-8')
+    assert res.returncode == 0, res.stderr
+    out = json.loads(res.stdout)
+    C = 'me@example.com'
+    assert out['timedMid'] == ['OK', [['patch', {
+        'recurrence': ['RRULE:FREQ=DAILY;UNTIL=20270304T085959Z', 'EXDATE;TZID=Europe/Rome:20270302T100000']
+    }, C, 't1']]], out['timedMid']
+    assert out['timedFirst'] == ['OK', [['remove', C, 't1']]], out['timedFirst']
+    assert out['replaceUntil'] == ['OK', [['patch', {
+        'recurrence': ['RRULE:FREQ=WEEKLY;BYDAY=MO,WE;UNTIL=20270310T085959Z']
+    }, C, 'u1']]], out['replaceUntil']
+    assert out['allDayMid'] == ['OK', [['patch', {
+        'recurrence': ['RRULE:FREQ=WEEKLY;UNTIL=20270307']
+    }, C, 'd1']]], out['allDayMid']
+    assert out['allDayFirst'] == ['OK', [['remove', C, 'd1']]], out['allDayFirst']
+    assert out['singleEv'] == ['OK', [['remove', C, 's1']]], out['singleEv']
+    assert out['rdateOnly'] == ['ERROR change it in Google Calendar', []], out['rdateOnly']
+    assert out['missingOrig'] == ['ERROR missing orig', []], out['missingOrig']
+    assert out['badOrig'] == ['ERROR bad time', []], out['badOrig']
 
 
 def main():

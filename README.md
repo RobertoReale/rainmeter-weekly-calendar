@@ -14,7 +14,7 @@ and delete events and tasks without opening the browser.
 **Looks and views**
 - Google Calendar's Material 3 look: today's circle, the red "now" line, past events fading, declined invitations outlined. Light and dark themes.
 - Day, 3-day, week and month views, switched from the toolbar.
-- Quick search & Go to date: click the magnifying glass icon in the toolbar (or click the month/year title / week badge, or right-click > *Search / Go to date...*) to search events and tasks or jump to any date (`15/12`, `marzo 2027`, `+14`).
+- Quick search & Go to date: click the magnifying glass icon in the toolbar (or click the month/year title / week badge, or right-click > *Search / Go to date...*) to search events and tasks or jump to any date (`15/12`, `March 2027`, `+14`).
 - Countdown pill: pin any future event, task or date as a countdown in the toolbar (e.g. `Esame Analisi · -14g` / `Exam · -14d`), with one click to jump to that date.
 - Up to 6 calendars, each in its own colour. Public holidays and contacts' birthdays (across any past or future year) too.
 - Tooltips with the full title, time, place and description of every item.
@@ -22,9 +22,9 @@ and delete events and tasks without opening the browser.
 
 **Events**
 - Create one by clicking an empty spot of the hours, or the **+** button. A card like Google Calendar's opens, with a monthly calendar date picker (or natural date typing) and a duration picker (presets, custom hours + minutes with live end-time preview, or typing like `4h`, `1h 30m`).
-- Details, edit, duplicate, convert between event and task, and delete (with Undo). Repeats, places, multi-line descriptions (`Shift+Enter`), calendars and per-event Google Calendar colours (all 11 colours, read from your calendar and chosen in the card) are supported, and a recurring event can be changed one occurrence at a time or all together.
+- Details, edit, duplicate, convert between event and task, and delete (with Undo / Redo). Repeats, places, multi-line descriptions (`Shift+Enter`), calendars and per-event Google Calendar colours (all 11 colours, read from your calendar and chosen in the card) are supported; recurring events can be edited one occurrence at a time or all together, and deleted one occurrence, this and following, or all together.
 - Place suggestions while you type an address (OpenStreetMap), for both events and tasks.
-- Drag an event to another time or day, or drag its bottom edge to change how long it lasts — with **Undo** (`↶` button or `Ctrl+Z`).
+- Drag an event to another time or day, or drag its bottom edge to change how long it lasts — with **Undo** / **Redo** (`↶` / `↷` buttons or `Ctrl+Z` / `Ctrl+Y`).
 - Recurring events are expanded in the skin (`RRULE`, `RDATE`, `EXDATE`, modified occurrences) with time zone conversion.
 
 **Tasks** (Google Tasks)
@@ -180,8 +180,8 @@ inside the outer braces, save, run `authorize` again and deploy a new version.
   for a new line), a repeat, a calendar and an event colour; for a task, details, location, priority
   and its list. *More options* opens Google Calendar's own editor.
 - **Details**: click an event or task. From the card: **Edit**, **Duplicate**, **Delete**,
-  **Countdown**, open it in Google Calendar, or open its link. A recurring event asks *This event*
-  or *All events*. A deletion can be undone for 8 seconds (`UndoSeconds`) before it reaches Google.
+  **Countdown**, open it in Google Calendar, or open its link. A recurring event asks *This event*,
+  *This and following events*, or *All events*. A deletion can be undone (and redone) for 8 seconds (`UndoSeconds`) before it reaches Google.
 - **Drag**: move an event to another time or day (15-minute steps), drag its bottom edge to change
   its end, drag a task or an all-day event to another day. Right-click or leave the skin to cancel.
   After a move or resize, click **Undo** in the snackbar or the **↶ Undo** / **↷ Redo** buttons in
@@ -278,7 +278,7 @@ with a live preview (**Defaults** resets them). All settings are also documented
 **The helper.** `@Resources\ZOrder` holds a tiny helper that the skin compiles on first load with
 the C# compiler included in Windows. It keeps dialogs above the calendar, keeps what you type in a
 card when you click elsewhere instead of pressing Enter, handles `Shift+Enter` new lines in
-descriptions/details and `Ctrl+Z` undo over the calendar, follows the cursor while you resize,
+descriptions/details and `Ctrl+Z` / `Ctrl+Y` undo/redo over the calendar, follows the cursor while you resize,
 searches the place suggestions (it sends only what you type in the place box, to
 [Photon](https://photon.komoot.io/), [OpenStreetMap](https://www.openstreetmap.org/copyright) data),
 and puts back a calendar dropped over the taskbar. It uses no CPU while idle and exits with Rainmeter.
