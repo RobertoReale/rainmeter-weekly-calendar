@@ -16,13 +16,15 @@ and delete events and tasks without opening the browser.
 - Day, 3-day, week and month views, switched from the toolbar.
 - Quick search & Go to date: click the magnifying glass icon in the toolbar (or click the month/year title / week badge, or right-click > *Search / Go to date...*) to search events and tasks or jump to any date (`15/12`, `March 2027`, `+14`).
 - Countdown pill: pin any future event, task or date as a countdown in the toolbar (e.g. `Esame Analisi · -14g` / `Exam · -14d`), with one click to jump to that date.
+- Next-event pill & reminders: shows an upcoming timed event in the toolbar (e.g. `In 12m · Analisi 1`, click for details, middle-click to open its meeting link) and sends a discrete Windows reminder notification before it starts (`ShowNextEvent`, `NextEventMinutes`, `ReminderMinutes`).
+- Quick calendar filter: with 2 or more calendars configured, click the filter icon in the toolbar to temporarily hide or show individual calendars on the fly.
 - Up to 6 calendars, each in its own colour. Public holidays and contacts' birthdays (across any past or future year) too.
 - Tooltips with the full title, time, place and description of every item.
 - English and Italian.
 
 **Events**
 - Create one by clicking an empty spot of the hours, or the **+** button. A card like Google Calendar's opens, with a monthly calendar date picker (or natural date typing) and a duration picker (presets, custom hours + minutes with live end-time preview, or typing like `4h`, `1h 30m`).
-- Details, edit, duplicate, convert between event and task, and delete (with Undo / Redo). Repeats, places, multi-line descriptions (`Shift+Enter`), calendars and per-event Google Calendar colours (all 11 colours, read from your calendar and chosen in the card) are supported; recurring events can be edited one occurrence at a time or all together, and deleted one occurrence, this and following, or all together.
+- Details, edit, duplicate, convert between event and task, and delete (with Undo / Redo). Custom repeats (interval, multiple weekdays, end date `UNTIL`), places, multi-line descriptions (`Shift+Enter`), calendars and per-event Google Calendar colours (all 11 colours, read across all your calendars and chosen in the card) are supported; recurring events can be edited or deleted one occurrence at a time, this and following, or all together.
 - Place suggestions while you type an address (OpenStreetMap), for both events and tasks.
 - Drag an event to another time or day, or drag its bottom edge to change how long it lasts — with **Undo** / **Redo** (`↶` / `↷` buttons or `Ctrl+Z` / `Ctrl+Y`).
 - Recurring events are expanded in the skin (`RRULE`, `RDATE`, `EXDATE`, modified occurrences) with time zone conversion.
@@ -177,10 +179,10 @@ inside the outer braces, save, run `authorize` again and deploy a new version.
   `930`, `9:30 pm`, or `+4h` / `+1h 30m` in the end time), or click **Duration** to pick a preset
   (`15m`–`8h`), combine custom hours and minutes with live end-time preview, or right-click / *Type*
   to type a duration (`4h`, `1h 30m`, `45m`, `2:30`), or use the mouse wheel over any chip. Add a place, a description (`Shift+Enter`
-  for a new line), a repeat, a calendar and an event colour; for a task, details, location, priority
+  for a new line), a repeat (preset or **Custom...** with interval, multiple weekdays and an optional end date), a calendar and an event colour; for a task, details, location, priority
   and its list. *More options* opens Google Calendar's own editor.
 - **Details**: click an event or task. From the card: **Edit**, **Duplicate**, **Delete**,
-  **Countdown**, open it in Google Calendar, or open its link. A recurring event asks *This event*,
+  **Countdown**, open it in Google Calendar, or open its link. Editing or deleting a recurring event asks *This event*,
   *This and following events*, or *All events*. A deletion can be undone (and redone) for 8 seconds (`UndoSeconds`) before it reaches Google.
 - **Drag**: move an event to another time or day (15-minute steps), drag its bottom edge to change
   its end, drag a task or an all-day event to another day. Right-click or leave the skin to cancel.
@@ -225,6 +227,9 @@ repeat; tasks without a date are not shown.
 | Back to today | **Today** in the toolbar |
 | Search / go to a date | Magnifying glass icon in the toolbar, click the month/year title or week badge, or right-click > *Search / Go to date...* |
 | Countdown to a date | Click **Countdown** in an event/task's card or in the search card (or set `CountdownDate` / `CountdownTitle`); click the toolbar pill to jump to that date, middle-click it to clear |
+| Next upcoming event | Click the next-event pill in the toolbar for its details; middle-click to open its conference link or Google Calendar |
+| Filter calendars | Click the filter icon in the toolbar (when 2+ calendars are configured) to hide/show calendars temporarily |
+| Keyboard shortcuts *(hovering the calendar with desktop/skin active)* | `←` / `→` previous/next period, `T` Today, `N` / `Ctrl+N` new event, `/` / `Ctrl+F` search, `1` / `3` / `W` / `M` switch view, `R` / `F5` sync, `Esc` step back / close card, `Ctrl+Z` / `Ctrl+Y` undo/redo |
 | Events before / after the visible hours | Click the `▲ n` / `▼ n` badge of the day |
 | Open an item | Click: its card. Middle-click: Google Calendar |
 | Open a day | Month view: click the day. Middle-click "+N more": the day in Google Calendar |
@@ -268,6 +273,8 @@ with a live preview (**Defaults** resets them). All settings are also documented
 | `ShowMinimizeButton`, `MiniEvents` | `1`, `3` | Minimize button; events listed on the tile |
 | `ShowOverdueButton`, `AutoMoveOverdue` | `1`, `0` | Show the **Move to today** button; automatically move overdue tasks to today |
 | `CountdownDate`, `CountdownTitle` | empty | Target date (`YYYY-MM-DD` or `DD/MM/YYYY`) and optional label for the toolbar countdown pill |
+| `ShowNextEvent`, `NextEventMinutes` | `1`, `60` | Show the next upcoming timed event in the toolbar, and how many minutes ahead to look (5-240) |
+| `ReminderMinutes` | `10` | Show a discrete Windows notification this many minutes before an upcoming event (`0` = off, 1-60) |
 | `ClickToCreate`, `ShowCreateButton` | `1`, `1` | Create by clicking an empty spot, the **+** button |
 | `DragToMove`, `RightClickCard` | `1`, `1` | Drag to move; right-click for the card |
 | `UndoSeconds`, `NewEventMinutes` | `8`, `60` | Time to undo a deletion; default length of a new event (15-minute steps) |
@@ -278,7 +285,7 @@ with a live preview (**Defaults** resets them). All settings are also documented
 **The helper.** `@Resources\ZOrder` holds a tiny helper that the skin compiles on first load with
 the C# compiler included in Windows. It keeps dialogs above the calendar, keeps what you type in a
 card when you click elsewhere instead of pressing Enter, handles `Shift+Enter` new lines in
-descriptions/details and `Ctrl+Z` / `Ctrl+Y` undo/redo over the calendar, follows the cursor while you resize,
+descriptions/details, keyboard shortcuts (`←`/`→`, `T`, `N`, `Ctrl+F`, `1`/`3`/`W`/`M`, `Esc`, `Ctrl+Z`/`Ctrl+Y`) over the calendar, shows discrete Windows reminder notifications (`ReminderMinutes`), follows the cursor while you resize,
 searches the place suggestions (it sends only what you type in the place box, to
 [Photon](https://photon.komoot.io/), [OpenStreetMap](https://www.openstreetmap.org/copyright) data),
 and puts back a calendar dropped over the taskbar. It uses no CPU while idle and exits with Rainmeter.

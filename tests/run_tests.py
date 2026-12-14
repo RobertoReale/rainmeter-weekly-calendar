@@ -812,7 +812,7 @@ var Tasks = {
 };
 process.stdout.write(JSON.stringify({ ics: buildFeed(), calls: calls }));
 """
-    res = subprocess.run([node, '-e', harness], capture_output=True, encoding='utf-8')
+    res = subprocess.run([node, '-'], input=harness, capture_output=True, encoding='utf-8')
     assert res.returncode == 0, res.stderr
     out = json.loads(res.stdout)
     assert 'X-WC-TASKLIST:L1\r\nX-WC-TASKID:a\r\n' in out['ics'], out['ics']
@@ -844,7 +844,7 @@ process.stdout.write(JSON.stringify({
   bad: doGet({ parameter: { action: 'complete', list: 'L1', task: 'missing' } }).text,
   patches: patches }));
 """
-    res = subprocess.run([node, '-e', harness], capture_output=True, encoding='utf-8')
+    res = subprocess.run([node, '-'], input=harness, capture_output=True, encoding='utf-8')
     assert res.returncode == 0, res.stderr
     out = json.loads(res.stdout)
     assert out['done'] == 'OK' and out['open'] == 'OK', out
@@ -1447,7 +1447,7 @@ Calendar = undefined;
 var noService = buildBirthdays();
 process.stdout.write(JSON.stringify({ ics: withCal, tasks: tasks, calls: calls, failing: failing, noService: noService }));
 """
-    res = subprocess.run([node, '-e', harness], capture_output=True, encoding='utf-8')
+    res = subprocess.run([node, '-'], input=harness, capture_output=True, encoding='utf-8')
     assert res.returncode == 0, res.stderr
     out = json.loads(res.stdout)
     ics = out['ics']
@@ -1538,7 +1538,7 @@ process.stdout.write(JSON.stringify({
   missing: move({ list: 'L1', task: 'missing', due: '2027-03-05' }),
   patches: patches }));
 """
-    res = subprocess.run([node, '-e', harness], capture_output=True, encoding='utf-8')
+    res = subprocess.run([node, '-'], input=harness, capture_output=True, encoding='utf-8')
     assert res.returncode == 0, res.stderr
     out = json.loads(res.stdout)
     assert out['ok'] == 'OK', out
@@ -3200,7 +3200,7 @@ out.noToken = w({ action: 'complete', list: 'L1', task: 't1' });
 out.goodToken = w({ action: 'deletetask', list: 'L1', task: 't1', token: 's3cret' });
 process.stdout.write(JSON.stringify(out));
 """
-    res = subprocess.run([node, '-e', harness], capture_output=True, encoding='utf-8')
+    res = subprocess.run([node, '-'], input=harness, capture_output=True, encoding='utf-8')
     assert res.returncode == 0, res.stderr
     out = json.loads(res.stdout)
     assert out['task'] == ['OK T1', [['tinsert', {'title': 'Esame', 'due': '2027-03-05T00:00:00.000Z'}, '@default']]], out['task']
@@ -3497,7 +3497,7 @@ process.stdout.write(JSON.stringify([
   w({ cal: 'me@example.com' })
 ]));
 """
-    res = subprocess.run([node, '-e', harness], capture_output=True, encoding='utf-8')
+    res = subprocess.run([node, '-'], input=harness, capture_output=True, encoding='utf-8')
     assert res.returncode == 0, res.stderr
     assert json.loads(res.stdout) == ['OK', 'ERROR Forbidden', 'ERROR event not found', 'ERROR bad time',
                                       'ERROR bad date', 'ERROR missing uid'], res.stdout
@@ -4319,19 +4319,19 @@ process.stdout.write(JSON.stringify({
   toCalSame: w({ action: 'editevent', cal: C, uid: 'one@google.com', tocal: C })
 }));
 """
-    res = subprocess.run([node, '-e', harness], capture_output=True, encoding='utf-8')
+    res = subprocess.run([node, '-'], input=harness, capture_output=True, encoding='utf-8')
     assert res.returncode == 0, res.stderr
     out = json.loads(res.stdout)
     C = 'me@example.com'
     feed = out['feed']
-    assert ('X-WR-CALNAME:Google Tasks\r\nX-WC-VERSION:5\r\nX-WC-LIST;ID=L1;DEFAULT=1:Le mie attività\r\n'
+    assert ('X-WR-CALNAME:Google Tasks\r\nX-WC-VERSION:6\r\nX-WC-LIST;ID=L1;DEFAULT=1:Le mie attività\r\n'
             'X-WC-LIST;ID=L2:Sport\\, palestra\r\nBEGIN:VEVENT') in feed, feed
     lua = new_runtime(MockSkin({}, ini_sections()))
     wc = lua.globals()._WC
     wc.cfg.lang, wc.cfg.showDeclined, wc.cfg.scriptFeed = wc.LANGS.en, True, 3
     wc.parseICS(feed, 3)
     lists = wc.edit.taskLists
-    assert wc.edit.scriptV == 5 and [(lists[i].id, lists[i].title, lists[i].default) for i in (1, 2)] == \
+    assert wc.edit.scriptV == 6 and [(lists[i].id, lists[i].title, lists[i].default) for i in (1, 2)] == \
         [('L1', 'Le mie attività', True), ('L2', 'Sport, palestra', False)]
     assert out['task'] == ['OK T1', [['tinsert', {'title': 'Esame', 'notes': 'riga 1\nriga 2', 'due': '2027-03-05T00:00:00.000Z'}, 'L2']]]
     assert out['taskLong'] == ['ERROR notes too long', []]
@@ -4498,7 +4498,7 @@ process.stdout.write(JSON.stringify({
   backwards: run({ action: 'createevent', title: 'X', start: T, end: '2027-03-05T09:00:00Z' }),
   inserted: inserted }));
 """
-    res = subprocess.run([node, '-e', harness], capture_output=True, encoding='utf-8')
+    res = subprocess.run([node, '-'], input=harness, capture_output=True, encoding='utf-8')
     assert res.returncode == 0, res.stderr
     out = json.loads(res.stdout)
     assert out['blankTask'] == 'ERROR bad title' and out['blankEvent'] == 'ERROR bad title', out
@@ -6671,11 +6671,11 @@ console.log(JSON.stringify({
   editBad: w({ action: 'editevent', uid: 'ev1@google.com', color: '0' })
 }));
 """
-    res = subprocess.run([node, '-e', harness], capture_output=True, encoding='utf-8')
+    res = subprocess.run([node, '-'], input=harness, capture_output=True, encoding='utf-8')
     assert res.returncode == 0, res.stderr
     out = json.loads(res.stdout)
     feed = out['feed']
-    assert 'X-WC-VERSION:5\r\n' in feed, feed
+    assert 'X-WC-VERSION:6\r\n' in feed, feed
     assert 'X-WC-ECOLOR;UID=col1@google.com:11\r\n' in feed, feed
     assert 'X-WC-ECOLOR;UID=rec@google.com;ORIG=2027-03-05T10:00:00Z:2\r\n' in feed, feed
     assert 'noc@google.com' not in feed and 'del@google.com' not in feed, feed
@@ -7849,7 +7849,7 @@ process.stdout.write(JSON.stringify({
   badOrig: w({ action: 'deleteevent', cal: C, uid: 'timed@google.com', orig: 'not-a-date', scope: 'following' })
 }));
 """
-    res = subprocess.run([node, '-e', harness], capture_output=True, encoding='utf-8')
+    res = subprocess.run([node, '-'], input=harness, capture_output=True, encoding='utf-8')
     assert res.returncode == 0, res.stderr
     out = json.loads(res.stdout)
     C = 'me@example.com'
@@ -7868,6 +7868,414 @@ process.stdout.write(JSON.stringify({
     assert out['rdateOnly'] == ['ERROR change it in Google Calendar', []], out['rdateOnly']
     assert out['missingOrig'] == ['ERROR missing orig', []], out['missingOrig']
     assert out['badOrig'] == ['ERROR bad time', []], out['badOrig']
+
+
+def test_google_script_v6_edit_following_rrule_and_multical_colors():
+    node = shutil.which('node')
+    if not node:
+        print('      (skipped: node not installed)')
+        return
+    import json
+    import subprocess
+    script = open(os.path.join(ROOT, 'tools', 'GoogleTasksFeed.gs'), encoding='utf-8').read()
+    harness = script + r"""
+var calls = [], failPatch = false;
+var PropertiesService = { getScriptProperties: function () { return { getProperty: function () { return null; } }; } };
+var ContentService = { MimeType: { ICAL: 'ical' }, createTextOutput: function (s) {
+  return { text: s, setMimeType: function () { return this; } }; } };
+var Utilities = { formatDate: function () { return '20270303T080000Z'; } };
+var Tasks = {
+  Tasklists: { list: function () { return { items: [] }; }, get: function () { return { id: 'L1' }; } },
+  Tasks: { list: function () { return { items: [] }; } }
+};
+var EVENTS = {
+  'timed@google.com': [{ id: 't1', iCalUID: 'timed@google.com', summary: 'Analisi 1', location: 'T.2.3', colorId: '7',
+    recurrence: ['RRULE:FREQ=WEEKLY;BYDAY=MO,WE'],
+    start: { dateTime: '2027-03-01T10:00:00+01:00', timeZone: 'Europe/Rome' },
+    end: { dateTime: '2027-03-01T12:00:00+01:00', timeZone: 'Europe/Rome' } }],
+  'cnt@google.com': [{ id: 'c1', iCalUID: 'cnt@google.com', summary: 'Corso',
+    recurrence: ['RRULE:FREQ=DAILY;COUNT=5'],
+    start: { dateTime: '2027-03-01T09:00:00Z', timeZone: 'Europe/Rome' },
+    end: { dateTime: '2027-03-01T10:00:00Z', timeZone: 'Europe/Rome' } }],
+  'day@google.com': [{ id: 'd1', iCalUID: 'day@google.com', summary: 'Turni',
+    recurrence: ['RRULE:FREQ=WEEKLY'],
+    start: { date: '2027-03-01' }, end: { date: '2027-03-02' } }]
+};
+var CAL_EVENTS = {
+  'primary': [{ id: 'e1', iCalUID: 'p1@google.com', colorId: '11', status: 'confirmed' }],
+  'uni@group.calendar.google.com': [
+    { id: 'e2', iCalUID: 'u1@google.com', colorId: '3', status: 'confirmed' },
+    { id: 'e1dup', iCalUID: 'p1@google.com', colorId: '11', status: 'confirmed' }
+  ]
+};
+var Calendar = {
+  Calendars: { get: function () { return { timeZone: 'Europe/Rome' }; } },
+  CalendarList: { list: function () {
+    return { items: [
+      { id: 'me@example.com', primary: true },
+      { id: 'uni@group.calendar.google.com' },
+      { id: 'it.italian#holiday@group.v.calendar.google.com' },
+      { id: 'addressbook#contacts@group.v.calendar.google.com' }
+    ] };
+  } },
+  Events: {
+    list: function (cal, a) {
+      if (a.iCalUID) return { items: EVENTS[a.iCalUID] || [] };
+      calls.push(['evlist', cal]);
+      return { items: CAL_EVENTS[cal] || [] };
+    },
+    instances: function (cal, id, a) {
+      if (id === 'c1') return { items: [{ id: 'i1' }, { id: 'i2' }] };
+      return { items: [] };
+    },
+    insert: function (res, cal) { calls.push(['insert', res, cal]); return { id: 'newId', iCalUID: 'split1@google.com' }; },
+    patch: function (res, cal, id) {
+      if (failPatch) throw new Error('Patch failed');
+      calls.push(['patch', res, cal, id]);
+    },
+    move: function (cal, id, dest) { calls.push(['move', cal, id, dest]); },
+    remove: function (cal, id) { calls.push(['remove', cal, id]); }
+  }
+};
+function w(p) { var n = calls.length; return [doGet({ parameter: p }).text, calls.slice(n)]; }
+var C = 'me@example.com';
+var feedCallsStart = calls.length;
+var feed = buildFeed();
+var feedCalls = calls.slice(feedCallsStart);
+var out = {
+  feed: feed,
+  feedCalls: feedCalls,
+  splitMid: w({ action: 'editevent', cal: C, uid: 'timed@google.com', orig: '2027-03-08T09:00:00Z', scope: 'following',
+                title: 'Analisi 1 (Lab)', location: 'T.1.1',
+                start: '2027-03-08T10:00:00Z', end: '2027-03-08T12:00:00Z' }),
+  splitMoveCal: w({ action: 'editevent', cal: C, uid: 'timed@google.com', orig: '2027-03-08T09:00:00Z', scope: 'following',
+                    tocal: 'uni@group.calendar.google.com', rrule: 'FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,FR;UNTIL=20270630' }),
+  splitCount: w({ action: 'editevent', cal: C, uid: 'cnt@google.com', orig: '2027-03-03T09:00:00Z', scope: 'following',
+                  title: 'Corso 2' }),
+  splitFirst: w({ action: 'editevent', cal: C, uid: 'timed@google.com', orig: '2027-03-01T09:00:00Z', scope: 'following',
+                  title: 'Analisi Nuova', start: '2027-03-02T10:00:00Z', end: '2027-03-02T12:00:00Z' }),
+  splitNoRep: w({ action: 'editevent', cal: C, uid: 'day@google.com', orig: '2027-03-08', scope: 'following',
+                  rrule: '', date: '2027-03-09', days: '1' }),
+  createCustomTimed: w({ action: 'createevent', cal: C, title: 'Lez',
+                         start: '2027-03-01T09:00:00Z', end: '2027-03-01T11:00:00Z',
+                         rrule: 'FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,WE,FR;UNTIL=20270630' }),
+  createCustomAllDay: w({ action: 'createevent', cal: C, title: 'Turno',
+                          date: '2027-03-01', days: '1',
+                          rrule: 'FREQ=WEEKLY;INTERVAL=1;BYDAY=MO,TH;UNTIL=20270630T235959Z' }),
+  badInterval: w({ action: 'createevent', cal: C, title: 'X',
+                   start: '2027-03-01T09:00:00Z', end: '2027-03-01T10:00:00Z',
+                   rrule: 'FREQ=WEEKLY;INTERVAL=0' })
+};
+failPatch = true;
+out.splitRollback = w({ action: 'editevent', cal: C, uid: 'timed@google.com', orig: '2027-03-08T09:00:00Z',
+                        scope: 'following', title: 'Rollback' });
+process.stdout.write(JSON.stringify(out));
+"""
+    res = subprocess.run([node, '-'], input=harness, capture_output=True, encoding='utf-8')
+    assert res.returncode == 0, res.stderr
+    out = json.loads(res.stdout)
+    C = 'me@example.com'
+    # Multi-calendar per-event colors + version 6
+    assert 'X-WC-VERSION:6\r\n' in out['feed']
+    assert out['feedCalls'] == [['evlist', 'primary'], ['evlist', 'uni@group.calendar.google.com']], out['feedCalls']
+    assert out['feed'].count('X-WC-ECOLOR;UID=p1@google.com:11\r\n') == 1, out['feed']
+    assert 'X-WC-ECOLOR;UID=u1@google.com:3\r\n' in out['feed'], out['feed']
+    # Split mid-series: inserts new series + truncates old series with UNTIL
+    assert out['splitMid'][0] == 'OK split1@google.com', out['splitMid']
+    assert out['splitMid'][1][0] == ['insert', {
+        'summary': 'Analisi 1 (Lab)', 'location': 'T.1.1', 'colorId': '7',
+        'start': {'dateTime': '2027-03-08T10:00:00Z', 'timeZone': 'Europe/Rome'},
+        'end': {'dateTime': '2027-03-08T12:00:00Z', 'timeZone': 'Europe/Rome'},
+        'recurrence': ['RRULE:FREQ=WEEKLY;BYDAY=MO,WE']
+    }, C], out['splitMid']
+    assert out['splitMid'][1][1] == ['patch', {'recurrence': ['RRULE:FREQ=WEEKLY;BYDAY=MO,WE;UNTIL=20270308T085959Z']}, C, 't1']
+    # Split moving to another calendar + custom RRULE (UNTIL normalized to UTC datetime for timed)
+    assert out['splitMoveCal'][0] == 'OK split1@google.com'
+    assert out['splitMoveCal'][1][0][2] == 'uni@group.calendar.google.com'
+    assert out['splitMoveCal'][1][0][1]['recurrence'] == ['RRULE:FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,FR;UNTIL=20270630T235959Z']
+    assert out['splitMoveCal'][1][1] == ['patch', {'recurrence': ['RRULE:FREQ=WEEKLY;BYDAY=MO,WE;UNTIL=20270308T085959Z']}, C, 't1']
+    # Split COUNT=5 with 2 past instances -> remaining COUNT=3
+    assert out['splitCount'][0] == 'OK split1@google.com'
+    assert out['splitCount'][1][0][1]['recurrence'] == ['RRULE:FREQ=DAILY;COUNT=3'], out['splitCount']
+    # First occurrence edited in place (no split, keeps timezone)
+    assert out['splitFirst'][0] == 'OK', out['splitFirst']
+    assert out['splitFirst'][1] == [['patch', {
+        'summary': 'Analisi Nuova',
+        'start': {'dateTime': '2027-03-02T10:00:00Z', 'timeZone': 'Europe/Rome'},
+        'end': {'dateTime': '2027-03-02T12:00:00Z', 'timeZone': 'Europe/Rome'}
+    }, C, 't1']], out['splitFirst']
+    # Split with rrule='' -> single all-day event + old series truncated to previous day
+    assert out['splitNoRep'][0] == 'OK split1@google.com', out['splitNoRep']
+    assert 'recurrence' not in out['splitNoRep'][1][0][1]
+    assert out['splitNoRep'][1][1] == ['patch', {'recurrence': ['RRULE:FREQ=WEEKLY;UNTIL=20270307']}, C, 'd1']
+    # Custom RRULE normalization on create
+    assert out['createCustomTimed'][0] == 'OK split1@google.com'
+    assert out['createCustomTimed'][1][0][1]['recurrence'] == ['RRULE:FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,WE,FR;UNTIL=20270630T235959Z']
+    assert out['createCustomAllDay'][1][0][1]['recurrence'] == ['RRULE:FREQ=WEEKLY;BYDAY=MO,TH;UNTIL=20270630']
+    assert out['badInterval'] == ['ERROR bad repeat', []]
+    # Patch failure rolls back inserted split event
+    assert out['splitRollback'][0] == 'ERROR Patch failed'
+    assert out['splitRollback'][1][-1] == ['remove', C, 'newId'], out['splitRollback']
+
+
+def test_edit_recurring_following_events():
+    v6_ics = open(os.path.join(FIXTURES, 'tasks_v3.ics'), encoding='utf-8').read().replace('X-WC-VERSION:3', 'X-WC-VERSION:6')
+    unbounded_ics = EDIT_ICS.replace('RRULE:FREQ=DAILY;COUNT=5', 'RRULE:FREQ=DAILY')
+    # Check EN and IT edit-confirm layout bounds and zero overlap
+    for lang, labels in (
+        ('en', ('This event', 'This and following events', 'All events', 'Cancel')),
+        ('it', ('Questo evento', 'Questo e i successivi', 'Tutti gli eventi', 'Annulla')),
+    ):
+        sk = edit_skin(Language=lang, TasksToken='t')
+        try:
+            m, g = sk.mock, sk.g
+            open(os.path.join(sk.dir, 'DownloadFile', 'calendar3.ics'), 'w', encoding='utf-8', newline='').write(v6_ics)
+            g.Reload(3)
+            open_card(sk, 'EvBg%d' % event_meters(sk, 'Daily')[2])
+            g.ItemEdit()
+            m.vars['CreateTitle'] = 'Daily New'
+            g.CreateSubmit()
+            texts = card_texts(sk)
+            for lbl in labels:
+                assert lbl in texts, (lang, lbl, texts)
+            card_x, card_y = float(m.opt('CrCard', 'X')) + 12, float(m.opt('CrCard', 'Y')) + 12
+            card_w, card_h = float(m.opt('CrCard', 'W')) - 24, float(m.opt('CrCard', 'H')) - 24
+            boxes = []
+            for lbl in labels:
+                meter = card_el(sk, lbl)
+                cx, cy = float(m.opt(meter, 'X')), float(m.opt(meter, 'Y'))
+                w, h = float(m.opt(meter, 'W')), float(m.opt(meter, 'H'))
+                x0, x1, y0, y1 = cx - w / 2, cx + w / 2, cy - h / 2, cy + h / 2
+                assert x0 >= card_x and x1 <= card_x + card_w and y0 >= card_y and y1 <= card_y + card_h
+                boxes.append((lbl, x0, y0, x1, y1))
+            for i, (la, ax0, ay0, ax1, ay1) in enumerate(boxes):
+                for lb, bx0, by0, bx1, by1 in boxes[i + 1:]:
+                    assert not (ax0 < bx1 and bx0 < ax1 and ay0 < by1 and by0 < ay1), (lang, la, lb)
+            g.CardClose()
+            sk.check_clean()
+        finally:
+            sk.close()
+
+    # End-to-end split edit: local preview across weeks, reconciliation, and error rollback
+    sk = edit_skin(TasksToken='t')
+    try:
+        m, g = sk.mock, sk.g
+        open(os.path.join(sk.dir, 'DownloadFile', 'calendar1.ics'), 'w', encoding='utf-8', newline='').write(unbounded_ics)
+        open(os.path.join(sk.dir, 'DownloadFile', 'calendar3.ics'), 'w', encoding='utf-8', newline='').write(v6_ics)
+        g.Reload(1)
+        g.Reload(3)
+        open_card(sk, 'EvBg%d' % event_meters(sk, 'Daily')[2])
+        g.ItemEdit()
+        m.vars['CreateTitle'] = 'Analisi Nuova'
+        g.CreateSubmit()
+        run_action(sk, m.opt(card_el(sk, 'This and following events'), 'LeftMouseUpAction'))
+        assert sorted(event_meters(sk, 'Daily')) == [0, 1]
+        assert sorted(event_meters(sk, 'Analisi Nuova')) == [2, 3, 4, 5, 6]
+        url = task_params(sk)[-1]
+        assert 'action=editevent' in url and 'scope=following' in url and 'title=Analisi%20Nuova' in url, url
+        m.measure_values['MeasureTaskAction'] = 'OK split1@google.com'
+        g.TaskResult()
+        # Next week shows the new title
+        g.ShiftWeek(1)
+        assert sorted(event_meters(sk, 'Analisi Nuova')) == [0, 1, 2, 3, 4, 5, 6]
+        assert event_meters(sk, 'Daily') == {}
+        g.ShiftWeek(-1)
+        # Updated feed reconciles and drops local override cleanly
+        split_ics = unbounded_ics.replace('RRULE:FREQ=DAILY', 'RRULE:FREQ=DAILY;UNTIL=20270303T085959Z').replace(
+            'END:VCALENDAR\r\n',
+            'BEGIN:VEVENT\r\nUID:split1@google.com\r\nDTSTART:20270303T090000Z\r\nDTEND:20270303T093000Z\r\n'
+            'RRULE:FREQ=DAILY\r\nSUMMARY:Analisi Nuova\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n'
+        )
+        open(os.path.join(sk.dir, 'DownloadFile', 'calendar1.ics'), 'w', encoding='utf-8', newline='').write(split_ics)
+        g.Reload(1)
+        assert sorted(event_meters(sk, 'Daily')) == [0, 1]
+        assert sorted(event_meters(sk, 'Analisi Nuova')) == [2, 3, 4, 5, 6]
+        assert g._WC.edit.changes['1\x01rec@google.com\x01>'] is None
+        # Error rollback on following edit
+        open_card(sk, 'EvBg%d' % event_meters(sk, 'Analisi Nuova')[3])
+        g.ItemEdit()
+        g.CreateInputClosed()
+        g.CreateAdjust('date', 1)  # moving date still allows following on v6
+        g.CardTitle()
+        m.vars['CreateTitle'] = 'WillFail'
+        g.CreateSubmit()
+        assert 'This and following events' in card_texts(sk) and 'All events' not in card_texts(sk)
+        g.ItemSave('following')
+        assert event_meters(sk, 'WillFail')
+        m.measure_values['MeasureTaskAction'] = 'ERROR Refused'
+        g.TaskResult()
+        assert not event_meters(sk, 'WillFail') and sorted(event_meters(sk, 'Analisi Nuova')) == [2, 3, 4, 5, 6]
+        sk.check_clean()
+    finally:
+        sk.close()
+
+
+def test_custom_recurrence_picker():
+    v5_ics = open(os.path.join(FIXTURES, 'tasks_v3.ics'), encoding='utf-8').read().replace('X-WC-VERSION:3', 'X-WC-VERSION:5')
+    v6_ics = open(os.path.join(FIXTURES, 'tasks_v3.ics'), encoding='utf-8').read().replace('X-WC-VERSION:3', 'X-WC-VERSION:6')
+    # v5 does not show Custom...
+    sk = edit_skin(TasksToken='t')
+    try:
+        m, g = sk.mock, sk.g
+        open(os.path.join(sk.dir, 'DownloadFile', 'calendar3.ics'), 'w', encoding='utf-8', newline='').write(v5_ics)
+        g.Reload(3)
+        g.CreateNew()
+        g.CardMenu('repeat')
+        assert 'Custom...' not in card_texts(sk)
+        g.CardClose()
+        sk.check_clean()
+    finally:
+        sk.close()
+
+    # v6 custom repeat builder: interval=2, Mon/Wed/Fri, until 30/06/2027 (typed)
+    sk = edit_skin(TasksToken='t')
+    try:
+        m, g = sk.mock, sk.g
+        open(os.path.join(sk.dir, 'DownloadFile', 'calendar3.ics'), 'w', encoding='utf-8', newline='').write(v6_ics)
+        g.Reload(3)
+        g.CreateNew()
+        # Wheel cycling skips CUSTOM
+        for _ in range(10):
+            g.CardCycle('repeat', 1)
+        assert g._WC.edit.card.rrule != 'CUSTOM'
+        g.CardMenu('repeat')
+        g.CreateInputClosed()
+        texts = card_texts(sk)
+        assert 'Custom...' in texts, texts
+        run_action(sk, m.opt(card_el(sk, 'Custom...'), 'LeftMouseUpAction'))
+        assert 'Custom repeat' in card_texts(sk)
+        g.RecurPickFreq('WEEKLY')
+        g.RecurPickInterval(1)  # 1 -> 2
+        g.RecurPickDay(1)       # add Mon (Wed=3 already selected)
+        g.RecurPickDay(5)       # add Fri
+        g.RecurPickEnd('date')
+        g.RecurPickUntilType()
+        m.vars['CreateTime'] = '30/06/2027'
+        g.TimeSubmit()
+        assert g._WC.edit.card.menu is not None and g._WC.edit.card.menu.kind == 'recur'
+        rtexts = card_texts(sk)
+        assert any('30 Jun 2027' in t for t in rtexts), rtexts
+        assert any('Every 2 weeks' in t and '30 Jun' in t for t in rtexts), rtexts
+        g.RecurPickApply()
+        assert g._WC.edit.card.rrule == 'FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,WE,FR;UNTIL=20270630'
+        m.vars['CreateTitle'] = 'Corso Bisettimanale'
+        g.CreateSubmit()
+        url = task_params(sk)[-1]
+        assert 'rrule=FREQ%3DWEEKLY%3BINTERVAL%3D2%3BBYDAY%3DMO%2CWE%2CFR%3BUNTIL%3D20270630' in url, url
+        assert sorted(event_meters(sk, 'Corso Bisettimanale')) == [2, 4]
+        sk.check_clean()
+    finally:
+        sk.close()
+
+
+def test_next_event_pill_and_reminders():
+    # Event Lezione is at 10:00 UTC -> pick local time 12 min before it
+    s0 = clock_of(utc(2027, 3, 3, 10))
+    lh = int(s0[:2])
+    sk = edit_skin(ShowNextEvent='1', NextEventMinutes='60', ReminderMinutes='15')
+    try:
+        m, g = sk.mock, sk.g
+        ics_loc = EDIT_ICS.replace('SUMMARY:Lezione\r\n', 'SUMMARY:Lezione\r\nLOCATION:T.2.3\r\n')
+        open(os.path.join(sk.dir, 'DownloadFile', 'calendar1.ics'), 'w', encoding='utf-8', newline='').write(ics_loc)
+        g.Reload(1)
+        zdir = os.path.join(sk.dir, '@Resources', 'ZOrder')
+        os.makedirs(zdir, exist_ok=True)
+        notify_path = os.path.join(zdir, 'Notify.txt')
+        # Set clock to 12 minutes before Lezione (lh-1:48)
+        sk.at(2027, 3, 3, lh - 1, 48, 0)
+        g.Update()
+        assert m.shown('TbNextBg') and m.shown('TbNext')
+        assert m.opt('TbNext', 'Text') == 'In 12m \u00b7 Lezione', m.opt('TbNext', 'Text')
+        assert 'Lezione' in sk.tip('TbNextBg') and 'T.2.3' in sk.tip('TbNextBg')
+        # Notify.txt was written with title, body, and Meet link
+        assert os.path.exists(notify_path)
+        nlines = open(notify_path, encoding='utf-8').read().splitlines()
+        assert nlines[0] == 'In 12 min \u00b7 Lezione', nlines
+        assert 'T.2.3' in nlines[1] and nlines[2] == 'https://meet.google.com/abc-defg-hij', nlines
+        # Delete Notify.txt (as ZOrderHelper does) and advance 1 min: must NOT re-notify same occurrence
+        os.remove(notify_path)
+        sk.at(2027, 3, 3, lh - 1, 49, 0)
+        g.Update()
+        assert not os.path.exists(notify_path)
+        assert m.opt('TbNext', 'Text') == 'In 11m \u00b7 Lezione'
+        # Left click opens Lezione details card; middle click opens Meet link
+        g.NextEventOpen()
+        assert m.shown('CrCard') and 'Lezione' in card_texts(sk)
+        g.CardClose()
+        m.bangs.clear()
+        g.NextEventLink()
+        assert any('https://meet.google.com/abc-defg-hij' in str(b) for b in m.bangs), m.bangs
+        # Toggle ShowNextEvent off live from Settings panel
+        g.Settings()
+        g.SettingsToggle('ShowNextEvent')
+        assert not m.shown('TbNextBg') and not m.shown('TbNext')
+        g.CardClose()
+        assert m.shown('TbNextBg')  # cancel restores live preview
+        sk.check_clean()
+    finally:
+        sk.close()
+
+
+def test_calendar_filter_shortcuts_and_cleanups():
+    # 1 calendar: BtnCalFilter hidden; findHint EN has 'March 2027' (not 'marzo 2027')
+    sk1 = Skin()
+    try:
+        sk1.start(2027, 3, 3, 12)
+        assert not sk1.mock.shown('BtnCalFilter')
+        hint = sk1.g._WC.LANGS.en.card.findHint
+        assert 'March 2027' in hint and 'marzo' not in hint, hint
+        sk1.check_clean()
+    finally:
+        sk1.close()
+
+    # 3 calendars: BtnCalFilter shown, toggles feeds live, updates overdue & Keys.txt & CardBackOrClose
+    sk = edit_skin(IcalUrl2=HOLIDAY_URL)
+    try:
+        m, g = sk.mock, sk.g
+        zdir = os.path.join(sk.dir, '@Resources', 'ZOrder')
+        os.makedirs(zdir, exist_ok=True)
+        keys_path = os.path.join(zdir, 'Keys.txt')
+        shutil.copy(os.path.join(FIXTURES, 'holidays.ics'), os.path.join(sk.dir, 'DownloadFile', 'calendar2.ics'))
+        g.Reload(2)
+        g.Initialize()
+        assert os.path.exists(keys_path) and open(keys_path, encoding='utf-8').read().strip().endswith('open')
+        assert m.shown('BtnCalFilter')
+        assert int(m.opt('BtnCalFilter', 'X')) + 32 < int(m.opt('BtnSearch', 'X'))
+        assert event_meters(sk, 'Lezione') and 'Festa di prova' in sk.all_day()
+        # Open filter popover: Keys.txt switches to 'card'
+        g.CalFilterOpen()
+        assert m.shown('CrCard') and 'Calendars' in card_texts(sk)
+        assert open(keys_path, encoding='utf-8').read().strip().endswith('card')
+        # Hide feed 1: Lezione disappears, holiday and task stay, Show all appears
+        g.CalFilterToggle(1)
+        assert not event_meters(sk, 'Lezione') and 'Festa di prova' in sk.all_day()
+        assert 'Show all' in card_texts(sk)
+        # Close card via Esc (CardBackOrClose), verify BtnCalFilter active tooltip
+        g.CardBackOrClose()
+        assert not m.shown('CrCard')
+        assert open(keys_path, encoding='utf-8').read().strip().endswith('open')
+        assert 'Hidden:' in sk.tip('BtnCalFilter')
+        # Re-open filter popover and Show all restores feed 1
+        g.CalFilterOpen()
+        g.CalFilterShowAll()
+        assert event_meters(sk, 'Lezione') and 'Show all' not in card_texts(sk)
+        g.CardBackOrClose()
+        assert not m.shown('CrCard')
+        open_card(sk, 'EvBg%d' % event_meters(sk, 'Daily')[2])
+        g.ItemDeleteAsk(1)
+        assert 'Delete recurring event:' in card_texts(sk)
+        g.CardBackOrClose()
+        assert m.shown('CrCard') and 'Edit' in card_texts(sk)
+        g.CardBackOrClose()
+        assert not m.shown('CrCard')
+        # Minimize removes Keys.txt; MiniRestore recreates it
+        g.Minimize()
+        assert not os.path.exists(keys_path)
+        g.MiniRestore()
+        assert os.path.exists(keys_path) and open(keys_path, encoding='utf-8').read().strip().endswith('open')
+        sk.check_clean()
+    finally:
+        sk.close()
 
 
 def main():

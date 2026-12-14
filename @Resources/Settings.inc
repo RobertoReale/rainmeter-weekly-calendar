@@ -150,6 +150,14 @@ TaskLocation=1
 CountdownDate=
 ;  CountdownTitle: optional label shown in the pill (e.g. Esame Analisi 1).
 CountdownTitle=
+;  ShowNextEvent=1: shows a pill in the toolbar when a timed event today starts within
+;  NextEventMinutes (or just started). Click for details; middle-click to open its link.
+ShowNextEvent=1
+;  NextEventMinutes: lookahead window in minutes for the toolbar next-event pill (5-240, default 60).
+NextEventMinutes=60
+;  ReminderMinutes: shows a discrete Windows notification this many minutes before an upcoming
+;  timed event (via @Resources\ZOrder; 0 = off, 1-60, default 10).
+ReminderMinutes=10
 ;  CompletedTasks: what each day shows of its completed tasks.
 ;   count  = one line, "✓ 3 completed": rest the mouse on it to read the titles, click it to see the
 ;            tasks in that day (and reopen one), click it again to fold them. On a day too busy for

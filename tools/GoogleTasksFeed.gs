@@ -22,19 +22,18 @@
  *   ?action=deletetask&list=..&task=..                                           -> OK
  *   ?action=createevent&cal=..&title=..&start=<UTC>&end=<UTC>[&location=..][&desc=..][&rrule=..][&color=<1..11>]
  *                      (or &date=YYYY-MM-DD&days=N for an all-day event)       -> OK <iCal UID>
- *   ?action=editevent|moveevent&cal=..&uid=<iCal UID>[&orig=..][&scope=all][&title=..]
+ *   ?action=editevent|moveevent&cal=..&uid=<iCal UID>[&orig=..][&scope=all|following][&title=..]
  *                      [&location=..][&desc=..][&start=..&end=..|&date=..&days=..]
  *                      [&rrule=..][&tocal=<calendar id>][&color=<1..11 or empty>]
  *   ?action=deleteevent&cal=..&uid=..[&orig=..]&scope=one|following|all
  * "orig" is the original start of one occurrence of a recurring event (UTC, or the date
  * of an all-day event). "rrule" is FREQ=DAILY|WEEKLY|MONTHLY|YEARLY, optionally with
- * ;BYDAY=MO,TU,..., ;BYMONTH=<month> and ;BYMONTHDAY=<day>. An edit with scope=all changes
- * the whole series: its title, place, description and color, and its time of day (start and end
- * of the occurrence orig, the same day). A new rrule (empty: the event no longer repeats)
- * or tocal (it moves to that calendar) is for the whole event: one that does not repeat,
- * or a series with scope=all; a series that no longer repeats keeps the occurrence orig
- * alone, at the start and end sent. An empty notes, location, desc or color clears it. Every
- * answer is "OK ..." or "ERROR <reason>".
+ * ;INTERVAL=<1..99>, ;BYDAY=MO,TU,..., ;BYMONTH=<month>, ;BYMONTHDAY=<day> and
+ * ;UNTIL=<YYYYMMDD[THHMMSSZ]>. An edit with scope=all changes the whole series; scope=following
+ * splits the series at orig (truncating the old series with UNTIL and creating the updated series
+ * from orig onward, returning "OK <new iCal UID>"). A new rrule (empty: the event no longer repeats)
+ * or tocal (it moves to that calendar) is for a non-recurring event, scope=all, or scope=following.
+ * An empty notes, location, desc or color clears it. Every answer is "OK ..." or "ERROR <reason>".
  *
  * The tasks feed also lists every task list (X-WC-LIST;ID=<id>:<title>, DEFAULT=1 for
  * "My Tasks") and any per-event Google Calendar color (X-WC-ECOLOR;UID=<iCal UID>:<1..11>),
@@ -124,8 +123,35 @@ function badText(s) {
   return s !== undefined && s.length > 4000;
 }
 
-// A repeat rule the skin offers: FREQ=..., optionally ;BYDAY=MO,TU,...
-var RRULE = /^FREQ=(DAILY|WEEKLY|MONTHLY|YEARLY)(;BYDAY=(MO|TU|WE|TH|FR|SA|SU)(,(MO|TU|WE|TH|FR|SA|SU))*)?(;BYMONTH=([1-9]|1[0-2]))?(;BYMONTHDAY=([1-9]|[12]\d|3[01]))?$/;
+// A repeat rule the skin offers: FREQ=..., optionally ;INTERVAL=..., ;BYDAY=..., ;BYMONTH=..., ;BYMONTHDAY=..., ;UNTIL=...
+var RRULE = /^FREQ=(DAILY|WEEKLY|MONTHLY|YEARLY)(;INTERVAL=([1-9]|[1-9]\d))?(;BYDAY=(MO|TU|WE|TH|FR|SA|SU)(,(MO|TU|WE|TH|FR|SA|SU))*)?(;BYMONTH=([1-9]|1[0-2]))?(;BYMONTHDAY=([1-9]|[12]\d|3[01]))?(;UNTIL=(\d{8}(T\d{6}Z)?))?$/;
+
+// Normalizes UNTIL format to match event kind (DATE for all-day, UTC DATE-TIME for timed)
+// and drops redundant INTERVAL=1
+function normalizeRRule(rrule, isAllDay) {
+  var parts = rrule.split(';').filter(function (part) {
+    return part && !/^INTERVAL=1$/i.test(part);
+  }).map(function (part) {
+    var m = /^UNTIL=(\d{8})(T\d{6}Z)?$/i.exec(part);
+    if (!m) return part;
+    return isAllDay ? ('UNTIL=' + m[1]) : ('UNTIL=' + m[1] + (m[2] || 'T235959Z'));
+  });
+  return parts.join(';');
+}
+
+function truncateRecurrence(rec, untilStr) {
+  var hasRrule = false;
+  var out = rec.map(function (line) {
+    if (!/^RRULE:/i.test(line)) return line;
+    hasRrule = true;
+    var parts = line.slice(6).split(';').filter(function (part) {
+      return part && !/^(UNTIL|COUNT)=/i.test(part);
+    });
+    parts.push('UNTIL=' + untilStr);
+    return 'RRULE:' + parts.join(';');
+  });
+  return hasRrule ? out : null;
+}
 
 // Google Calendar's 11 event colors (colorId '1'..'11')
 var COLOR_ID = /^([1-9]|1[01])$/;
@@ -233,7 +259,7 @@ function createEvent(p) {
   if (p.color) res.colorId = p.color;
   try {
     if (p.rrule) {
-      res.recurrence = ['RRULE:' + p.rrule];
+      res.recurrence = ['RRULE:' + normalizeRRule(p.rrule, !!times.start.date)];
       // Google repeats a timed event in a time zone, which it requires: the calendar's
       if (times.start.dateTime) {
         var tz = Calendar.Calendars.get(cal).timeZone;
@@ -285,8 +311,9 @@ function findEvent(p) {
   return { series: series, target: found };
 }
 
-// New title, place, description and / or times of an event, of one occurrence (orig), or
-// of the whole series (scope=all); a new repeat (rrule) or calendar (tocal) of the event
+// New title, place, description and / or times of an event, of one occurrence (orig),
+// of this and following occurrences (scope=following), or of the whole series (scope=all);
+// a new repeat (rrule) or calendar (tocal) of the event
 function editEvent(p) {
   var patch = {};
   if (p.title !== undefined) {
@@ -302,11 +329,14 @@ function editEvent(p) {
   }
   if (p.rrule !== undefined && p.rrule !== '' && !RRULE.test(p.rrule)) return 'ERROR bad repeat';
   // (Google keeps one occurrence apart only with its own times and texts)
-  if ((p.rrule !== undefined || p.tocal) && p.orig && p.scope !== 'all') return 'ERROR change it in Google Calendar';
+  if ((p.rrule !== undefined || p.tocal) && p.orig && p.scope !== 'all' && p.scope !== 'following') {
+    return 'ERROR change it in Google Calendar';
+  }
   var times = eventTimes(p);
   if (typeof times === 'string') return times;
   var cal = p.cal || 'primary';
   try {
+    if (p.scope === 'following') return editFollowing(p, patch, times, cal);
     var target;
     if (p.scope === 'all' && p.rrule !== '') {
       target = editSeries(p, patch, times);
@@ -345,13 +375,137 @@ function setTimes(patch, times, ev) {
 // A new repeat of event ev ('': none) in patch. Google repeats a timed event in a time
 // zone, which it requires: the event's own, or the calendar's.
 function setRepeat(patch, ev, rrule, cal) {
-  patch.recurrence = rrule ? ['RRULE:' + rrule] : [];
   var st = patch.start || ev.start || {}, en = patch.end || ev.end || {};
+  patch.recurrence = rrule ? ['RRULE:' + normalizeRRule(rrule, !!st.date)] : [];
   if (rrule && st.dateTime && !st.timeZone) {
     var tz = (ev.start && ev.start.timeZone) || Calendar.Calendars.get(cal).timeZone;
     patch.start = Object.assign({}, st, { timeZone: tz });
     patch.end = Object.assign({}, en, { timeZone: en.timeZone || tz });
   }
+}
+
+// Occurrence orig and every following occurrence: splits the series by inserting the updated
+// series starting at orig (or its new times) and truncating the original series with UNTIL.
+// When orig is the first occurrence (or the event does not repeat), edits the series in place.
+function editFollowing(p, patch, times, cal) {
+  var ev = findEvent({ cal: p.cal, uid: p.uid });
+  if (typeof ev === 'string') return ev;
+  var series = ev.series;
+  if (!series.recurrence || !series.recurrence.length) {
+    if (times) setTimes(patch, times, series);
+    if (p.rrule !== undefined) setRepeat(patch, series, p.rrule, cal);
+    if (Object.keys(patch).length) Calendar.Events.patch(patch, cal, series.id);
+    if (p.tocal && p.tocal !== cal) Calendar.Events.move(cal, series.id, p.tocal);
+    return 'OK';
+  }
+  if (!p.orig) return 'ERROR missing orig';
+  var allDay = DATE.test(p.orig);
+  if (!allDay && !UTC_TIME.test(p.orig)) return 'ERROR bad time';
+  var origMs = allDay ? Date.parse(p.orig + 'T00:00:00Z') : Date.parse(p.orig);
+  var st = series.start || {};
+  var seriesAllDay = st.date ? true : (st.dateTime ? false : allDay);
+  var startMs = st.date ? Date.parse(st.date + 'T00:00:00Z') : (st.dateTime ? Date.parse(st.dateTime) : NaN);
+  if (!isNaN(startMs) && origMs <= startMs) {
+    if (times) {
+      setTimes(patch, times, series);
+      if (p.rrule !== '' && times.start.dateTime && !patch.start.timeZone) {
+        var tz0 = st.timeZone || Calendar.Calendars.get(cal).timeZone;
+        patch.start = Object.assign({}, patch.start, { timeZone: tz0 });
+        patch.end = Object.assign({}, patch.end, { timeZone: (series.end && series.end.timeZone) || tz0 });
+      }
+    }
+    if (p.rrule !== undefined) setRepeat(patch, series, p.rrule, cal);
+    if (Object.keys(patch).length) Calendar.Events.patch(patch, cal, series.id);
+    if (p.tocal && p.tocal !== cal) Calendar.Events.move(cal, series.id, p.tocal);
+    return 'OK';
+  }
+  var untilStr = seriesAllDay
+    ? new Date(origMs - 86400000).toISOString().slice(0, 10).replace(/-/g, '')
+    : new Date(origMs - 1000).toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z');
+  var truncated = truncateRecurrence(series.recurrence, untilStr);
+  if (!truncated) return 'ERROR change it in Google Calendar';
+
+  var newStart, newEnd;
+  var tz = st.timeZone || (series.end && series.end.timeZone) || null;
+  if (times) {
+    newStart = Object.assign({}, times.start);
+    newEnd = Object.assign({}, times.end);
+  } else if (seriesAllDay) {
+    var durDays = 1;
+    if (st.date && series.end && series.end.date) {
+      durDays = Math.max(1, Math.round((Date.parse(series.end.date + 'T00:00:00Z') - Date.parse(st.date + 'T00:00:00Z')) / 86400000));
+    }
+    var d0 = allDay ? p.orig : p.orig.slice(0, 10);
+    newStart = { date: d0 };
+    newEnd = { date: addDays(d0, durDays) };
+  } else {
+    var durMs = (st.dateTime && series.end && series.end.dateTime)
+      ? Math.max(0, Date.parse(series.end.dateTime) - Date.parse(st.dateTime))
+      : 3600000;
+    newStart = { dateTime: p.orig };
+    newEnd = { dateTime: new Date(origMs + durMs).toISOString() };
+  }
+  var newAllDay = !!newStart.date;
+  var destCal = (p.tocal && p.tocal !== cal) ? p.tocal : cal;
+  var newRes = {
+    summary: patch.summary !== undefined ? patch.summary : (series.summary || ''),
+    start: newStart,
+    end: newEnd
+  };
+  var loc = patch.location !== undefined ? patch.location : series.location;
+  if (loc) newRes.location = loc;
+  var desc = patch.description !== undefined ? patch.description : series.description;
+  if (desc) newRes.description = desc;
+  var col = patch.colorId !== undefined ? patch.colorId : series.colorId;
+  if (col) newRes.colorId = col;
+
+  if (p.rrule === '') {
+    // No longer repeats from this occurrence onward
+  } else if (p.rrule) {
+    newRes.recurrence = ['RRULE:' + normalizeRRule(p.rrule, newAllDay)];
+  } else {
+    var rruleLine = series.recurrence.filter(function (l) { return /^RRULE:/i.test(l); })[0];
+    if (rruleLine) {
+      var parts = rruleLine.slice(6).split(';').filter(Boolean);
+      var countPart = parts.filter(function (x) { return /^COUNT=/i.test(x); })[0];
+      if (countPart) {
+        var totalCount = parseInt(countPart.slice(6), 10);
+        var pastCount = 0;
+        try {
+          var prevInst = allPages(function (args) {
+            args.timeMax = allDay ? (p.orig + 'T00:00:00Z') : p.orig;
+            args.showDeleted = true;
+            args.maxResults = 2500;
+            return Calendar.Events.instances(cal, series.id, args);
+          });
+          pastCount = prevInst.length;
+        } catch (err) {
+          pastCount = 1;
+        }
+        var rem = totalCount - pastCount;
+        parts = parts.filter(function (x) { return !/^COUNT=/i.test(x); });
+        if (rem > 1) {
+          parts.push('COUNT=' + rem);
+          newRes.recurrence = ['RRULE:' + normalizeRRule(parts.join(';'), newAllDay)];
+        }
+      } else {
+        newRes.recurrence = ['RRULE:' + normalizeRRule(parts.join(';'), newAllDay)];
+      }
+    }
+  }
+  if (newRes.recurrence && newStart.dateTime) {
+    if (!tz) tz = Calendar.Calendars.get(destCal).timeZone;
+    newRes.start.timeZone = tz;
+    newRes.end.timeZone = tz;
+  }
+  var created = Calendar.Events.insert(newRes, destCal);
+  try {
+    Calendar.Events.patch({ recurrence: truncated }, cal, series.id);
+  } catch (err) {
+    try { if (created && created.id) Calendar.Events.remove(destCal, created.id); } catch (e2) {}
+    throw err;
+  }
+  return created && created.iCalUID ? ('OK ' + created.iCalUID) : 'OK';
 }
 
 // Every occurrence of a recurring event: title, place, description, the time of day and
@@ -414,17 +568,8 @@ function deleteFollowing(p, cal) {
   var untilStr = seriesAllDay
     ? new Date(origMs - 86400000).toISOString().slice(0, 10).replace(/-/g, '')
     : new Date(origMs - 1000).toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z');
-  var hasRrule = false;
-  var rec = series.recurrence.map(function (line) {
-    if (!/^RRULE:/i.test(line)) return line;
-    hasRrule = true;
-    var parts = line.slice(6).split(';').filter(function (part) {
-      return part && !/^(UNTIL|COUNT)=/i.test(part);
-    });
-    parts.push('UNTIL=' + untilStr);
-    return 'RRULE:' + parts.join(';');
-  });
-  if (!hasRrule) return 'ERROR change it in Google Calendar';
+  var rec = truncateRecurrence(series.recurrence, untilStr);
+  if (!rec) return 'ERROR change it in Google Calendar';
   Calendar.Events.patch({ recurrence: rec }, cal, series.id);
   return 'OK';
 }
@@ -463,34 +608,65 @@ function buildFeed() {
   var dueMax = new Date(now.getTime() + DAYS_AHEAD * 86400000).toISOString();
   // X-WC-VERSION: what this script can do (2: lists, notes, places, descriptions, repeats;
   // 3: a new repeat or calendar of an event; 4: per-event Google Calendar colors;
-  // 5: delete this and following occurrences of a recurring event)
+  // 5: delete this and following occurrences of a recurring event;
+  // 6: edit this and following occurrences, custom INTERVAL/UNTIL repeats, multi-calendar colors)
   var out = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//WeeklyCalendar//Google Tasks//EN',
-             'CALSCALE:GREGORIAN', 'X-WR-CALNAME:Google Tasks', 'X-WC-VERSION:5'];
+             'CALSCALE:GREGORIAN', 'X-WR-CALNAME:Google Tasks', 'X-WC-VERSION:6'];
 
-  // Per-event colors set in Google Calendar (which Google's iCal address omits)
+  // Per-event colors set in Google Calendar (which Google's iCal address omits), across all
+  // readable calendars (excluding holiday / contacts birthday calendars)
   if (typeof Calendar !== 'undefined') {
     try {
-      var evs = allPages(function (args) {
-        args.timeMin = dueMin;
-        args.timeMax = dueMax;
-        args.singleEvents = false;
-        args.showDeleted = false;
-        args.maxResults = 2500;
-        return Calendar.Events.list('primary', args);
-      });
-      evs.forEach(function (ev) {
-        if (!ev.colorId || !ev.iCalUID || ev.status === 'cancelled') return;
-        var orig = '';
-        if (ev.recurringEventId && ev.originalStartTime) {
-          var o = ev.originalStartTime;
-          if (o.date) {
-            orig = ';ORIG=' + o.date;
-          } else if (o.dateTime) {
-            var ms = Date.parse(o.dateTime);
-            if (!isNaN(ms)) orig = ';ORIG=' + new Date(ms).toISOString().replace(/\.\d+Z$/, 'Z');
-          }
+      var calIds = ['primary'];
+      if (Calendar.CalendarList && Calendar.CalendarList.list) {
+        try {
+          var cals = allPages(function (args) {
+            args.minAccessRole = 'reader';
+            args.maxResults = 250;
+            return Calendar.CalendarList.list(args);
+          });
+          var seenCal = {};
+          calIds = [];
+          cals.forEach(function (c) {
+            if (!c.id || c.deleted) return;
+            if (/#(holiday|contacts)@group\.v\.calendar\.google\.com$/i.test(c.id)) return;
+            var cid = c.primary ? 'primary' : c.id;
+            if (!seenCal[cid]) { seenCal[cid] = true; calIds.push(cid); }
+          });
+          if (!calIds.length) calIds = ['primary'];
+        } catch (err) {
+          calIds = ['primary'];
         }
-        out.push('X-WC-ECOLOR;UID=' + ev.iCalUID + orig + ':' + ev.colorId);
+      }
+      var seenCol = {};
+      calIds.forEach(function (calId) {
+        try {
+          var evs = allPages(function (args) {
+            args.timeMin = dueMin;
+            args.timeMax = dueMax;
+            args.singleEvents = false;
+            args.showDeleted = false;
+            args.maxResults = 2500;
+            return Calendar.Events.list(calId, args);
+          });
+          evs.forEach(function (ev) {
+            if (!ev.colorId || !ev.iCalUID || ev.status === 'cancelled') return;
+            var orig = '';
+            if (ev.recurringEventId && ev.originalStartTime) {
+              var o = ev.originalStartTime;
+              if (o.date) {
+                orig = ';ORIG=' + o.date;
+              } else if (o.dateTime) {
+                var ms = Date.parse(o.dateTime);
+                if (!isNaN(ms)) orig = ';ORIG=' + new Date(ms).toISOString().replace(/\.\d+Z$/, 'Z');
+              }
+            }
+            var line = 'X-WC-ECOLOR;UID=' + ev.iCalUID + orig + ':' + ev.colorId;
+            if (!seenCol[line]) { seenCol[line] = true; out.push(line); }
+          });
+        } catch (err) {
+          // Skip unreadable calendar
+        }
       });
     } catch (err) {
       // Calendar API not yet authorized or unavailable: tasks still work

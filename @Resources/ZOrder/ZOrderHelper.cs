@@ -44,6 +44,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Drawing;
 using System.Globalization;
 using System.IO;
 using System.Net;
@@ -211,6 +212,7 @@ static class ZOrderHelper
             try { Application.Run(); }
             finally
             {
+                DisposeToast();
                 SystemEvents.SessionSwitch -= onSwitch;
                 SystemEvents.PowerModeChanged -= onPower;
             }
@@ -313,14 +315,43 @@ static class ZOrderHelper
         bool typedNow = File.Exists(typedPath);
         bool undoNow = File.Exists(undoPath);
         bool redoNow = File.Exists(redoPath);
-        bool opened = (typedNow && !hasTyped) || (undoNow && !hasUndo) || (redoNow && !hasRedo);
+        bool keysNow = File.Exists(keysPath);
+        if (keysNow)
+        {
+            try
+            {
+                DateTime wt = File.GetLastWriteTimeUtc(keysPath);
+                if (!hasKeys || wt != keysWriteTime)
+                {
+                    string[] kl = File.ReadAllText(keysPath, Utf8).Replace("\r", "").Split('\n');
+                    string cfgName = kl.Length > 0 ? kl[0].Trim() : "";
+                    if (cfgName != "" && !cfgName.Contains("\""))
+                    {
+                        keysConfig = cfgName;
+                        keysCardOpen = kl.Length > 1 && kl[1].Trim() == "card";
+                        keysWriteTime = wt;
+                    }
+                    else keysNow = false;
+                }
+            }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
+        else
+        {
+            keysCardOpen = false;
+            keysWriteTime = DateTime.MinValue;
+        }
+        bool opened = (typedNow && !hasTyped) || (undoNow && !hasUndo) || (redoNow && !hasRedo) || (keysNow && !hasKeys);
         bool wasOn = hookOn;
         hasTyped = typedNow;
         hasUndo = undoNow;
         hasRedo = redoNow;
+        hasKeys = keysNow;
         UpdateHook();
         if (opened && wasOn && hookOn) RefreshHook();
         if (typing != null && !typing.Enabled && (typedNow || File.Exists(resizePath))) typing.Start();
+        CheckNotify();
     }
 
     // False when there is nothing to copy (no Typed.txt): the timer may stop
@@ -863,6 +894,10 @@ static class ZOrderHelper
     static volatile bool hasTyped;
     static volatile bool hasUndo;
     static volatile bool hasRedo;
+    static volatile bool hasKeys;
+    static volatile bool keysCardOpen;
+    static volatile string keysConfig;
+    static DateTime keysWriteTime;
     static bool swallowEnterUp;
     const uint WM_APP = 0x8000;
 
@@ -874,6 +909,69 @@ static class ZOrderHelper
     static readonly string findPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Find.txt");
     static readonly string undoPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Undo.txt");
     static readonly string redoPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Redo.txt");
+    static readonly string keysPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Keys.txt");
+    static readonly string notifyPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Notify.txt");
+    static NotifyIcon activeToast;
+    static System.Windows.Forms.Timer toastTimer;
+
+    static void DisposeToast()
+    {
+        if (toastTimer != null)
+        {
+            toastTimer.Stop();
+            toastTimer.Dispose();
+            toastTimer = null;
+        }
+        if (activeToast != null)
+        {
+            try { activeToast.Visible = false; activeToast.Dispose(); }
+            catch (Exception) { }
+            activeToast = null;
+        }
+    }
+
+    // Discrete Windows notification balloon triggered by Calendar.lua writing Notify.txt
+    static void CheckNotify()
+    {
+        if (!File.Exists(notifyPath)) return;
+        string raw;
+        try { raw = File.ReadAllText(notifyPath, Utf8); }
+        catch (IOException) { return; }
+        catch (UnauthorizedAccessException) { return; }
+        try { File.Delete(notifyPath); }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+        string[] lines = raw.Replace("\r", "").Split('\n');
+        string title = lines.Length > 0 ? lines[0].Trim() : "";
+        string body = lines.Length > 1 ? lines[1].Trim() : "";
+        string url = lines.Length > 2 ? lines[2].Trim() : "";
+        if (title == "") return;
+        DisposeToast();
+        try
+        {
+            var ni = new NotifyIcon();
+            ni.Icon = SystemIcons.Information;
+            ni.Text = "WeeklyCalendar";
+            if (url.StartsWith("https://", StringComparison.OrdinalIgnoreCase)
+                || url.StartsWith("http://", StringComparison.OrdinalIgnoreCase))
+            {
+                string link = url;
+                ni.BalloonTipClicked += delegate
+                {
+                    try { Process.Start(link); }
+                    catch (Exception) { }
+                };
+            }
+            ni.Visible = true;
+            ni.ShowBalloonTip(7000, title, body == "" ? "WeeklyCalendar" : body, ToolTipIcon.Info);
+            activeToast = ni;
+            toastTimer = new System.Windows.Forms.Timer();
+            toastTimer.Interval = 10000;
+            toastTimer.Tick += delegate { DisposeToast(); };
+            toastTimer.Start();
+        }
+        catch (Exception) { DisposeToast(); }
+    }
     static string fnFile;
     static volatile FindBox fn;
     static volatile IntPtr fnBox;
@@ -962,7 +1060,7 @@ static class ZOrderHelper
     static void UpdateHook()
     {
         FindBox b = fn;
-        Hook(plRows != null || (b != null && b.rows > 0) || hasTyped || hasUndo || hasRedo);
+        Hook(plRows != null || (b != null && b.rows > 0) || hasTyped || hasUndo || hasRedo || hasKeys);
     }
 
     static void EnsureHookThread()
@@ -1056,6 +1154,7 @@ static class ZOrderHelper
                 }
                 if (vk == 0x0D) swallowEnterUp = false;
                 if ((vk == 0x5A || vk == 0x59) && UndoRedoKey(vk)) return new IntPtr(1);
+                if (SkinShortcutKey(vk)) return new IntPtr(1);
             }
             else if (msg == 0x101 && vk == 0x0D && swallowEnterUp) // WM_KEYUP
             {
@@ -1096,6 +1195,74 @@ static class ZOrderHelper
             catch (UnauthorizedAccessException) { return; }
             if (config != "" && !config.Contains("\""))
                 Bang(string.Format("!CommandMeasure MeasureScript \"{0}\" \"{1}\"", call, config));
+        });
+        return true;
+    }
+
+    // Navigation, view and Esc shortcuts while cursor is over the skin, no text box is open,
+    // and either Rainmeter or the desktop is active (never stealing keys from other apps)
+    static bool SkinShortcutKey(int vk)
+    {
+        if (!hasKeys || hasTyped) return false;
+        string cfgName = keysConfig;
+        if (string.IsNullOrEmpty(cfgName)) return false;
+        bool alt = (GetAsyncKeyState(0x12) & 0x8000) != 0 || (GetAsyncKeyState(0xA4) & 0x8000) != 0 || (GetAsyncKeyState(0xA5) & 0x8000) != 0;
+        if (alt) return false;
+        bool ctrl = (GetAsyncKeyState(0x11) & 0x8000) != 0 || (GetAsyncKeyState(0xA2) & 0x8000) != 0 || (GetAsyncKeyState(0xA3) & 0x8000) != 0;
+        bool shift = (GetAsyncKeyState(0x10) & 0x8000) != 0 || (GetAsyncKeyState(0xA0) & 0x8000) != 0 || (GetAsyncKeyState(0xA1) & 0x8000) != 0;
+
+        string call = null;
+        if (keysCardOpen)
+        {
+            if (vk == 0x1B && !ctrl && !shift) call = "CardBackOrClose()";
+            else return false;
+        }
+        else
+        {
+            if (ctrl && !shift)
+            {
+                if (vk == 0x46) call = "FindOpen()";
+                else if (vk == 0x4E) call = "CreateNew()";
+                else return false;
+            }
+            else if (!ctrl && !shift)
+            {
+                if (vk == 0x25) call = "ShiftWeek(-1)";
+                else if (vk == 0x27) call = "ShiftWeek(1)";
+                else if (vk == 0x54) call = "GoToday()";
+                else if (vk == 0x4E) call = "CreateNew()";
+                else if (vk == 0xBF) call = "FindOpen()";
+                else if (vk == 0x31) call = "SetView('day')";
+                else if (vk == 0x33) call = "SetView('3day')";
+                else if (vk == 0x57) call = "SetView('week')";
+                else if (vk == 0x4D) call = "SetView('month')";
+                else if (vk == 0x52 || vk == 0x74) call = "Refresh()";
+                else return false;
+            }
+            else return false;
+        }
+
+        POINT p;
+        if (!GetCursorPos(out p)) return false;
+        IntPtr w = GetAncestor(WindowFromPoint(p), GA_ROOT);
+        uint pid;
+        GetWindowThreadProcessId(w, out pid);
+        if (w == IntPtr.Zero || pid != rainmeterPid || ClassOf(w) != "RainmeterMeterWindow") return false;
+
+        IntPtr fg = GetForegroundWindow();
+        if (fg != IntPtr.Zero)
+        {
+            uint fgPid;
+            GetWindowThreadProcessId(fg, out fgPid);
+            string fgCls = ClassOf(fg);
+            if (fgPid != rainmeterPid && fgCls != "Progman" && fgCls != "WorkerW") return false;
+        }
+
+        string cmd = call;
+        string target = cfgName;
+        Post(delegate
+        {
+            Bang(string.Format("!CommandMeasure MeasureScript \"{0}\" \"{1}\"", cmd, target));
         });
         return true;
     }
